@@ -1,0 +1,32 @@
+services:
+  strapi:
+    container_name: ishaker-strapi
+    image: darkshrine/ishaker-strapi:latest
+    build: .
+    restart: always
+    env_file: .env
+    environment:
+      DATABASE_CLIENT: sqlite
+      DATABASE_FILENAME: ./data/data.db
+      JWT_SECRET: ${JWT_SECRET}
+      ADMIN_JWT_SECRET: ${ADMIN_JWT_SECRET}
+      API_TOKEN_SALT: ${API_TOKEN_SALT}
+      TRANSFER_TOKEN_SALT: ${TRANSFER_TOKEN_SALT}
+      NODE_ENV: ${NODE_ENV}
+    volumes:
+      - data:/opt/app/data
+      - public:/opt/app/public
+    ports:
+      - "1338:1337"
+    networks:
+      - ishaker-network
+
+volumes:
+  public:
+    name: ishaker_public
+  data:
+    name: ishaker_data
+
+networks:
+  ishaker-network:
+    driver: bridge

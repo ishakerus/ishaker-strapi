@@ -1,0 +1,35 @@
+{
+  "kind": "singleType",
+  "collectionName": "real_pictures",
+  "info": {
+    "singularName": "real-picture",
+    "pluralName": "real-pictures",
+    "displayName": "real picture"
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {},
+  "attributes": {
+    "title": {
+      "type": "string"
+    },
+    "subtitle": {
+      "type": "string"
+    },
+    "main_image": {
+      "allowedTypes": [
+        "images"
+      ],
+      "type": "media",
+      "multiple": false
+    },
+    "small_images": {
+      "allowedTypes": [
+        "images"
+      ],
+      "type": "media",
+      "multiple": true
+    }
+  }
+}
