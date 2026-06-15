@@ -21,11 +21,28 @@ services:
     networks:
       - ishaker-network
 
+  cloudflared:
+    container_name: cloudflared
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    command: tunnel --config /etc/cloudflared/config.yml run
+    network_mode: "service:strapi"
+    env_file:
+      - .env
+    environment:
+      TUNNEL_ID: ${TUNNEL_ID}
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN}
+    volumes:
+      - ./config.yml:/etc/cloudflared/config.yml:ro
+      - cloudflared-creds:/etc/cloudflared
+
 volumes:
   public:
     name: ishaker_public
   data:
     name: ishaker_data
+  cloudflared-creds:
+    name: ishaker_cloudflared_creds
 
 networks:
   ishaker-network:

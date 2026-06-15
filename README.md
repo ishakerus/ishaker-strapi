@@ -1,5 +1,70 @@
 # 🚀 Getting started with Strapi
 
+This project is containerised via `docker-compose` and now includes a Cloudflare Tunnel sidecar so the Strapi admin/API can be securely exposed through `ishaker.xyz`. All mutable state (SQLite data, uploads, tunnel credentials) is persisted via named Docker volumes to keep the instance stateless between redeploys.
+
+## 🧱 Compose layout & persistence
+
+```
+services:
+  strapi
+    volumes: data:/opt/app/data, public:/opt/app/public
+  cloudflared
+    volumes: cloudflared-creds:/etc/cloudflared
+volumes:
+  data (ishaker_data)
+  public (ishaker_public)
+  cloudflared-creds (ishaker_cloudflared_creds)
+```
+
+Populate `.env` locally and on the server with:
+
+```
+JWT_SECRET=...
+ADMIN_JWT_SECRET=...
+API_TOKEN_SALT=...
+TRANSFER_TOKEN_SALT=...
+NODE_ENV=production
+TUNNEL_ID=<provided tunnel UUID>
+TUNNEL_TOKEN=<`cloudflared tunnel token` output>
+```
+
+## ☁️ Deploying on the remote host (77.105.169.4)
+
+1. SSH in: `ssh root@77.105.169.4`.
+2. Install prerequisites if missing: `apt update && apt install -y git docker.io docker-compose-plugin`.
+3. Clone/pull this repo into `/opt/ishaker` (or similar) and copy your `.env` + `config.yml`.
+4. Create/update named volumes once (optional but explicit):
+   ```bash
+   docker volume create ishaker_data
+   docker volume create ishaker_public
+   docker volume create ishaker_cloudflared_creds
+   ```
+5. Launch/update the stack from `/opt/ishaker/strapi`: `docker compose up -d --build --remove-orphans`.
+6. Cloudflare uses `config.yml` + `TUNNEL_TOKEN` to bind `ishaker.xyz` (and other hostnames) to the Strapi container on `ishaker-network`.
+
+## 🔁 Polling deploy flow
+
+The server can poll the bare `production` repo on a fixed interval and rebuild only when the branch head changes.
+After you commit locally, push to `production`; the cron job will pick it up on the next run.
+
+1. Keep the bare repo at `/opt/ishaker.git` on the server.
+2. Keep the deploy working tree at `/opt/ishaker-app`.
+3. On the server, install a cron entry like this:
+
+```cron
+*/5 * * * * APP_DIR=/opt/ishaker-app GIT_DIR=/opt/ishaker.git BRANCH=main /bin/sh /opt/ishaker-app/scripts/poll-deploy.sh >> /var/log/ishaker-deploy.log 2>&1
+```
+
+4. If you want the poller to be the only deploy path, disable the bare repo `post-receive` hook so pushes do not rebuild immediately.
+
+```bash
+mv /opt/ishaker.git/hooks/post-receive /opt/ishaker.git/hooks/post-receive.disabled
+```
+
+This keeps the persistent state on the server untouched. The named Docker volumes still hold the database, uploads, and Cloudflared credentials, while only the application code is refreshed.
+
+---
+
 Strapi comes with a full featured [Command Line Interface](https://docs.strapi.io/developer-docs/latest/developer-resources/cli/CLI.html) (CLI) which lets you scaffold and manage your project in seconds.
 
 ### `develop`
