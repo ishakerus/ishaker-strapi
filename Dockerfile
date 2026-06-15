@@ -1,10 +1,13 @@
 
 FROM node:18-bullseye
-# Installing libvips-dev for sharp Compatability
 ENV NODE_ENV=${NODE_ENV}
 # ENV PATH /opt/node_modules/.bin:$PATH
 WORKDIR /opt/app
 COPY . .
+
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends python3 make g++ pkg-config libvips-dev \
+  && rm -rf /var/lib/apt/lists/*
 
 RUN yarn config set network-timeout 550000 -g && yarn install
 RUN yarn build
