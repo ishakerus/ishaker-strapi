@@ -1,0 +1,18 @@
+{
+  "kind": "singleType",
+  "collectionName": "master_prompts",
+  "info": {
+    "singularName": "master-prompt",
+    "pluralName": "master-prompts",
+    "displayName": "master-prompt"
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {},
+  "attributes": {
+    "prompt": {
+      "type": "text"
+    }
+  }
+}

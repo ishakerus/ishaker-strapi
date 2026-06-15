@@ -1,0 +1,63 @@
+{
+  "kind": "collectionType",
+  "collectionName": "machines",
+  "info": {
+    "singularName": "machine",
+    "pluralName": "machines",
+    "displayName": "machine"
+  },
+  "options": {
+    "draftAndPublish": true
+  },
+  "pluginOptions": {},
+  "attributes": {
+    "uid": {
+      "type": "uid"
+    },
+    "type": {
+      "type": "enumeration",
+      "enum": [
+        "small",
+        "big"
+      ],
+      "default": "small"
+    },
+    "status": {
+      "type": "enumeration",
+      "enum": [
+        "new",
+        "ready",
+        "shipped",
+        "working",
+        "error",
+        "offline"
+      ]
+    },
+    "title": {
+      "type": "string"
+    },
+    "description": {
+      "type": "text"
+    },
+    "context": {
+      "type": "text"
+    },
+    "anydesk_id": {
+      "type": "string"
+    },
+    "serial_number": {
+      "type": "string"
+    },
+    "unity_version": {
+      "type": "string",
+      "default": "1"
+    },
+    "ssd_version": {
+      "type": "string",
+      "default": "1"
+    },
+    "heartbeat": {
+      "type": "string"
+    }
+  }
+}
