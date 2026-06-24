@@ -1,0 +1,24 @@
+{
+  "kind": "collectionType",
+  "collectionName": "product_lines",
+  "info": {
+    "singularName": "product-line",
+    "pluralName": "product-lines",
+    "displayName": "product line"
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {},
+  "attributes": {
+    "name": {
+      "type": "string",
+      "required": true
+    },
+    "products": {
+      "type": "relation",
+      "relation": "oneToMany",
+      "target": "api::product.product"
+    }
+  }
+}

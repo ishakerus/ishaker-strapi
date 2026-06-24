@@ -14,6 +14,19 @@ This file records the current deployment shape for `ishaker.xyz` so future updat
   - `ishaker-telegram-bot`
   - `ishaker-whatsapp-bot`
 
+## Access notes
+
+- 2026-06-24: Local `.env` at the workspace root can contain `TAILSCALE_KEY` and `GITHUB_TOKEN`.
+- `TAILSCALE_KEY` successfully logs the local machine into the tailnet with `tailscale up --auth-key="$TAILSCALE_KEY"`.
+- After Tailscale login, node `ishaker` is visible at `100.101.29.104`.
+- Direct Strapi access over Tailscale works at `http://100.101.29.104:1338/admin/init`.
+- SSH works with `ssh ishaker@100.101.29.104` after accepting the host key into `~/.ssh/known_hosts`.
+- A previous `connection refused` diagnosis was misleading; the practical fix on the client was adding/accepting the server host key.
+- Docker remote API is not exposed on `100.101.29.104:2375` or `100.101.29.104:2376`, and should stay closed.
+- `GITHUB_TOKEN` was verified for read access to `https://github.com/strapiserver/ishaker-strapi.git`, but it did not have push permission for `strapiserver/ishaker-strapi` during the 2026-06-24 check.
+- A deploy webhook runs on the server at port `9090`, but it only pulls/recreates the existing `strapi` image. It does not publish local source changes by itself.
+- 2026-06-24 deploy used `rsync` from the local `strapi/` tree to `/home/ishaker/ishaker-app`, excluding `.env`, `config.yml`, `data/`, `public/`, `.git/`, `.cache/`, `node_modules/`, bot `dist/`, `deploy-webhook.py`, and `deploy.log`.
+
 ## Persistent state
 
 These paths and files must survive updates unchanged unless there is an intentional migration:
@@ -21,7 +34,7 @@ These paths and files must survive updates unchanged unless there is an intentio
 - DB volume: `ishaker_data` mounted at `/opt/app/data`
 - Uploads/public assets volume: `ishaker_public` mounted at `/opt/app/public`
 - Cloudflare credential volume: `ishaker_cloudflared_creds`
-- Server config files kept on disk in `/opt/ishaker-app`:
+- Server config files kept on disk in `/home/ishaker/ishaker-app`:
   - `.env`
   - `config.yml`
   - `docker-compose.yml`
@@ -89,6 +102,7 @@ To avoid that on rebuilds:
 
 - `Dockerfile` must set `NODE_ENV=production` before `yarn build`.
 - `Dockerfile` now sets `PUBLIC_URL=https://ishaker.xyz` and `STRAPI_ADMIN_BACKEND_URL=https://ishaker.xyz`.
+- Server `.env` should also keep `PUBLIC_URL=https://ishaker.xyz` and `STRAPI_ADMIN_BACKEND_URL=https://ishaker.xyz` so Strapi's admin build does not fall back to localhost.
 - `config/server.js` already uses `PUBLIC_URL` with fallback `https://ishaker.xyz`
 - Do not set `url` in `config/admin.js` for this purpose. In this Strapi version that changes the admin path and made `/admin` return `404`.
 
@@ -159,11 +173,21 @@ Important follow-up:
 
 - The live patch fixed the running container immediately, but the durable fix is rebuilding from source with `PUBLIC_URL=https://ishaker.xyz` present during the admin build.
 - If the admin warning comes back after a rebuild, check the served JS first before debugging auth or the tunnel.
+- 2026-06-24: A rebuild still produced `backendURL:"http://localhost:1337"` until the server `.env` was updated with `PUBLIC_URL` and `STRAPI_ADMIN_BACKEND_URL`. The live bundle was patched again and `index.html` was updated to load `/admin/main.ed856941.js?v=20260624-1`. The patched container filesystem was committed back to `darkshrine/ishaker-strapi:latest` on the server.
 
 ## Safe deploy checklist
 
-1. SSH to the server: `ssh root@77.105.169.4`
-2. Go to the app dir: `cd /opt/ishaker-app`
+Preferred local entrypoint from this workspace:
+
+```bash
+cd /Users/admin/DEV/ishaker
+./deploy-strapi.sh
+```
+
+The script follows the verified rsync deploy path, preserves server state files and persistent volumes, rebuilds/recreates the containers, patches/cache-busts the admin bundle if needed, verifies `/admin/init`, and copies this context file back to the server.
+
+1. SSH to the server: `ssh ishaker@100.101.29.104`
+2. Go to the app dir: `cd /home/ishaker/ishaker-app`
 3. Check running state:
    - `docker ps --format 'table {{.Names}}\t{{.Image}}\t{{.Status}}\t{{.Ports}}'`
    - `docker volume ls | grep ishaker_`
@@ -185,7 +209,7 @@ Important follow-up:
 Preferred container-only update flow:
 
 ```bash
-cd /opt/ishaker-app
+cd /home/ishaker/ishaker-app
 docker build -t darkshrine/ishaker-strapi:latest .
 docker rm -f ishaker-strapi
 docker-compose up -d --no-deps strapi
@@ -194,8 +218,8 @@ docker run -d \
   --name cloudflared \
   --restart always \
   --network container:ishaker-strapi \
-  --env-file /opt/ishaker-app/.env \
-  -v /opt/ishaker-app/config.yml:/etc/cloudflared/config.yml:ro \
+  --env-file /home/ishaker/ishaker-app/.env \
+  -v /home/ishaker/ishaker-app/config.yml:/etc/cloudflared/config.yml:ro \
   -v ishaker_cloudflared_creds:/etc/cloudflared \
   cloudflare/cloudflared:latest \
   tunnel --config /etc/cloudflared/config.yml run
@@ -216,8 +240,8 @@ docker run -d \
   --name cloudflared \
   --restart always \
   --network container:ishaker-strapi \
-  --env-file /opt/ishaker-app/.env \
-  -v /opt/ishaker-app/config.yml:/etc/cloudflared/config.yml:ro \
+  --env-file /home/ishaker/ishaker-app/.env \
+  -v /home/ishaker/ishaker-app/config.yml:/etc/cloudflared/config.yml:ro \
   -v ishaker_cloudflared_creds:/etc/cloudflared \
   cloudflare/cloudflared:latest \
   tunnel --config /etc/cloudflared/config.yml run

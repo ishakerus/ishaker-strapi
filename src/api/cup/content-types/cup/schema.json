@@ -1,0 +1,34 @@
+{
+  "kind": "collectionType",
+  "collectionName": "cups",
+  "info": {
+    "singularName": "cup",
+    "pluralName": "cups",
+    "displayName": "cup"
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {},
+  "attributes": {
+    "name": {
+      "type": "string",
+      "required": true
+    },
+    "splash": {
+      "allowedTypes": [
+        "images"
+      ],
+      "type": "media",
+      "multiple": true
+    },
+    "image": {
+      "allowedTypes": [
+        "images"
+      ],
+      "type": "media",
+      "multiple": false,
+      "required": true
+    }
+  }
+}
