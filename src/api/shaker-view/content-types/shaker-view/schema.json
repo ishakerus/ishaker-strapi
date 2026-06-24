@@ -1,0 +1,23 @@
+{
+  "kind": "singleType",
+  "collectionName": "shaker_views",
+  "info": {
+    "singularName": "shaker-view",
+    "pluralName": "shaker-views",
+    "displayName": "shaker view"
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {},
+  "attributes": {
+    "shaker_view": {
+      "allowedTypes": [
+        "files"
+      ],
+      "type": "media",
+      "multiple": false,
+      "required": true
+    }
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "kind": "collectionType",
+  "collectionName": "machine_types",
+  "info": {
+    "singularName": "machine-type",
+    "pluralName": "machine-types",
+    "displayName": "machine type"
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {},
+  "attributes": {
+    "name": {
+      "type": "string",
+      "required": true
+    }
+  }
+}
