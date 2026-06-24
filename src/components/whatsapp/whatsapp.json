@@ -1,0 +1,13 @@
+{
+  "collectionName": "components_whatsapp_whatsapps",
+  "info": {
+    "displayName": "whatsapp"
+  },
+  "options": {},
+  "attributes": {
+    "whatsapp": {
+      "type": "string",
+      "required": true
+    }
+  }
+}

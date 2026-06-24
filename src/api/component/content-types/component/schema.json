@@ -1,0 +1,28 @@
+{
+  "kind": "collectionType",
+  "collectionName": "components",
+  "info": {
+    "singularName": "component",
+    "pluralName": "components",
+    "displayName": "component"
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {},
+  "attributes": {
+    "name": {
+      "type": "string",
+      "required": true
+    },
+    "unit": {
+      "type": "enumeration",
+      "enum": [
+        "mg",
+        "g",
+        "mcg",
+        "kJ"
+      ]
+    }
+  }
+}

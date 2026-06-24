@@ -1,6 +1,8 @@
 
 FROM node:18-bullseye
-ENV NODE_ENV=${NODE_ENV}
+ENV NODE_ENV=production
+ENV PUBLIC_URL=https://ishaker.xyz
+ENV STRAPI_ADMIN_BACKEND_URL=https://ishaker.xyz
 # ENV PATH /opt/node_modules/.bin:$PATH
 WORKDIR /opt/app
 COPY . .

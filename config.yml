@@ -4,4 +4,8 @@ token: ${TUNNEL_TOKEN}
 ingress:
   - hostname: ishaker.xyz
     service: http://strapi:1337
+  - hostname: wa.shaker.xyz
+    service: http://whatsapp-bot:3000
+  - hostname: tg.shaker.xyz
+    service: http://telegram-bot:3000
   - service: http_status:404

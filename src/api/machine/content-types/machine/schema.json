@@ -4,16 +4,14 @@
   "info": {
     "singularName": "machine",
     "pluralName": "machines",
-    "displayName": "machine"
+    "displayName": "machine",
+    "description": ""
   },
   "options": {
-    "draftAndPublish": true
+    "draftAndPublish": false
   },
   "pluginOptions": {},
   "attributes": {
-    "uid": {
-      "type": "uid"
-    },
     "type": {
       "type": "enumeration",
       "enum": [
@@ -36,6 +34,9 @@
     "title": {
       "type": "string"
     },
+    "hostname": {
+      "type": "string"
+    },
     "description": {
       "type": "text"
     },
@@ -45,8 +46,22 @@
     "anydesk_id": {
       "type": "string"
     },
-    "serial_number": {
+    "tailscale_ip": {
       "type": "string"
+    },
+    "tailscale_hostname": {
+      "type": "string"
+    },
+    "ssh_user": {
+      "type": "string"
+    },
+    "ssh_port": {
+      "type": "integer"
+    },
+    "serial_number": {
+      "type": "string",
+      "required": true,
+      "unique": true
     },
     "unity_version": {
       "type": "string",
@@ -56,8 +71,21 @@
       "type": "string",
       "default": "1"
     },
-    "heartbeat": {
+    "bootstrap_version": {
       "type": "string"
+    },
+    "last_seen_at": {
+      "type": "datetime"
+    },
+    "client": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::client.client",
+      "inversedBy": "machines"
+    },
+    "admin_comment": {
+      "type": "text",
+      "required": false
     }
   }
 }

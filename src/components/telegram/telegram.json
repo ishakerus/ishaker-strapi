@@ -1,0 +1,13 @@
+{
+  "collectionName": "components_telegram_telegrams",
+  "info": {
+    "displayName": "telegram"
+  },
+  "options": {},
+  "attributes": {
+    "telegram": {
+      "type": "string",
+      "required": true
+    }
+  }
+}

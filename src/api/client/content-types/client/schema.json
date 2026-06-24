@@ -1,0 +1,47 @@
+{
+  "kind": "collectionType",
+  "collectionName": "clients",
+  "info": {
+    "singularName": "client",
+    "pluralName": "clients",
+    "displayName": "client",
+    "description": ""
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {},
+  "attributes": {
+    "contact": {
+      "type": "dynamiczone",
+      "components": [
+        "telegram.telegram",
+        "whatsapp.whatsapp",
+        "email.email"
+      ],
+      "min": 1,
+      "required": true
+    },
+    "machines": {
+      "type": "relation",
+      "relation": "oneToMany",
+      "target": "api::machine.machine",
+      "mappedBy": "client"
+    },
+    "company": {
+      "type": "string",
+      "required": true,
+      "unique": true
+    },
+    "country": {
+      "type": "string",
+      "default": "USA"
+    },
+    "state": {
+      "type": "string"
+    },
+    "city": {
+      "type": "string"
+    }
+  }
+}

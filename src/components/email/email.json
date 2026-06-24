@@ -1,0 +1,14 @@
+{
+  "collectionName": "components_email_emails",
+  "info": {
+    "displayName": "email"
+  },
+  "options": {},
+  "attributes": {
+    "email": {
+      "type": "string",
+      "default": "email",
+      "required": true
+    }
+  }
+}

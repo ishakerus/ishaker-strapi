@@ -21,17 +21,61 @@ services:
     networks:
       - ishaker-network
 
+  whatsapp-bot:
+    container_name: ishaker-whatsapp-bot
+    build:
+      context: ./whatsapp-bot
+    restart: always
+    env_file:
+      - .env
+    environment:
+      PORT: 3000
+      APP_ID: ${WA_APP_ID}
+      BUSINESS_ID: ${WA_BUSINESS_ID}
+      WEBHOOK_PATH: /webhook
+      WEBHOOK_VERIFY_TOKEN: ${WA_WEBHOOK_VERIFY_TOKEN}
+      WHATSAPP_PHONE_NUMBER_ID: ${WA_PHONE_NUMBER_ID}
+      WHATSAPP_ACCESS_TOKEN: ${WA_ACCESS_TOKEN}
+      WHATSAPP_API_VERSION: ${WA_API_VERSION:-v22.0}
+      DEFAULT_REPLY_TEMPLATE: ${WA_DEFAULT_REPLY_TEMPLATE:-Спасибо за сообщение. Мы получили ваш запрос и скоро ответим.}
+    expose:
+      - "3000"
+    networks:
+      - ishaker-network
+
+  telegram-bot:
+    container_name: ishaker-telegram-bot
+    build:
+      context: ./telegram-bot
+    restart: always
+    env_file:
+      - .env
+    environment:
+      PORT: 3000
+      TELEGRAM_BOT_TOKEN: ${TG_BOT_TOKEN}
+      TELEGRAM_WEBHOOK_SECRET: ${TG_WEBHOOK_SECRET}
+      TELEGRAM_WEBHOOK_PATH: /webhook/telegram
+      DEFAULT_REPLY_TEMPLATE: ${TG_DEFAULT_REPLY_TEMPLATE:-Спасибо за сообщение. Мы получили ваш запрос и скоро ответим.}
+    expose:
+      - "3000"
+    networks:
+      - ishaker-network
+
   cloudflared:
     container_name: cloudflared
     image: cloudflare/cloudflared:latest
-    restart: unless-stopped
-    command: tunnel --config /etc/cloudflared/config.yml run
+    restart: always
+    command: tunnel --protocol http2 --config /etc/cloudflared/config.yml run
     network_mode: "service:strapi"
     env_file:
       - .env
     environment:
       TUNNEL_ID: ${TUNNEL_ID}
       TUNNEL_TOKEN: ${TUNNEL_TOKEN}
+    depends_on:
+      - strapi
+      - whatsapp-bot
+      - telegram-bot
     volumes:
       - ./config.yml:/etc/cloudflared/config.yml:ro
       - cloudflared-creds:/etc/cloudflared
