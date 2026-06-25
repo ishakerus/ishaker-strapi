@@ -47,6 +47,10 @@
       "allowedTypes": [
         "images"
       ]
+    },
+    "isWebsiteVisible": {
+      "type": "boolean",
+      "default": false
     }
   }
 }

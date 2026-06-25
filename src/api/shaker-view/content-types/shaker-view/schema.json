@@ -4,7 +4,8 @@
   "info": {
     "singularName": "shaker-view",
     "pluralName": "shaker-views",
-    "displayName": "shaker view"
+    "displayName": "shaker view",
+    "description": ""
   },
   "options": {
     "draftAndPublish": false
@@ -12,11 +13,15 @@
   "pluginOptions": {},
   "attributes": {
     "shaker_view": {
-      "allowedTypes": [
-        "files"
-      ],
       "type": "media",
       "multiple": false,
+      "required": true,
+      "allowedTypes": [
+        "files"
+      ]
+    },
+    "telemetry": {
+      "type": "json",
       "required": true
     }
   }
