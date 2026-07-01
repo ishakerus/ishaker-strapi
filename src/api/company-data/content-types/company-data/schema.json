@@ -1,0 +1,40 @@
+{
+  "kind": "singleType",
+  "collectionName": "company_datas",
+  "info": {
+    "singularName": "company-data",
+    "pluralName": "company-datas",
+    "displayName": "company data"
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {},
+  "attributes": {
+    "name": {
+      "type": "string",
+      "default": "ishaker"
+    },
+    "logo_horizontal": {
+      "allowedTypes": [
+        "images"
+      ],
+      "type": "media",
+      "multiple": false
+    },
+    "logo_square": {
+      "allowedTypes": [
+        "images"
+      ],
+      "type": "media",
+      "multiple": false
+    },
+    "avatars": {
+      "allowedTypes": [
+        "images"
+      ],
+      "type": "media",
+      "multiple": true
+    }
+  }
+}

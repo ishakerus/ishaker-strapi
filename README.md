@@ -1,6 +1,6 @@
 # 🚀 Getting started with Strapi
 
-This project is containerised and includes a Cloudflare Tunnel sidecar so the Strapi admin/API can be securely exposed through `ishaker.xyz`. All mutable state (SQLite data, uploads, tunnel credentials) is persisted via named Docker volumes to keep the instance stateless between redeploys.
+This project is containerised and includes a Cloudflare Tunnel sidecar so the Strapi admin/API can be securely exposed through `admin.ishaker.xyz`. All mutable state (SQLite data, uploads, tunnel credentials) is persisted via named Docker volumes to keep the instance stateless between redeploys.
 
 ## 🧱 Compose layout & persistence
 
@@ -24,9 +24,16 @@ ADMIN_JWT_SECRET=...
 API_TOKEN_SALT=...
 TRANSFER_TOKEN_SALT=...
 NODE_ENV=production
+STRAPI_UPLOAD_MAX_FILE_SIZE_MB=256
 TUNNEL_ID=<provided tunnel UUID>
 TUNNEL_TOKEN=<`cloudflared tunnel token` output>
 ```
+
+`STRAPI_UPLOAD_MAX_FILE_SIZE_MB` controls both Strapi's upload plugin limit and
+the multipart body parser limit. If uploads go through Cloudflare Tunnel, the
+request can still be rejected by Cloudflare before it reaches Strapi when the
+archive is larger than the account/proxy limit; use a direct origin route or a
+higher proxy limit for larger zip files.
 
 ## ☁️ Deploying on the remote host (77.105.169.4)
 
@@ -40,7 +47,7 @@ TUNNEL_TOKEN=<`cloudflared tunnel token` output>
    docker volume create ishaker_cloudflared_creds
    ```
 5. Launch/update the stack from `/opt/ishaker/strapi`: `docker build -t darkshrine/ishaker-strapi:latest .` then `docker run` the Strapi and Cloudflared containers with the named volumes attached.
-6. Cloudflare uses `config.yml` + `TUNNEL_TOKEN` to bind `ishaker.xyz` to the Strapi container.
+6. Cloudflare uses `config.yml` + `TUNNEL_TOKEN` to bind `admin.ishaker.xyz` to the Strapi container.
 
 ## 🔁 Polling deploy flow
 

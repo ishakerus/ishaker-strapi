@@ -1,0 +1,25 @@
+{
+  "kind": "singleType",
+  "collectionName": "contexts",
+  "info": {
+    "singularName": "context",
+    "pluralName": "contexts",
+    "displayName": "context",
+    "description": ""
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {},
+  "attributes": {
+    "general_context": {
+      "type": "text"
+    },
+    "bot_settings_prompt": {
+      "type": "text"
+    },
+    "bot_setup_prompt": {
+      "type": "text"
+    }
+  }
+}

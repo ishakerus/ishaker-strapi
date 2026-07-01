@@ -17,8 +17,24 @@
       "required": true
     },
     "loading_screen_video": {
+      "type": "media",
+      "multiple": false,
+      "required": false,
       "allowedTypes": [
         "videos"
+      ]
+    },
+    "shakerview": {
+      "type": "media",
+      "multiple": false,
+      "required": false,
+      "allowedTypes": [
+        "files"
+      ]
+    },
+    "firmware": {
+      "allowedTypes": [
+        "files"
       ],
       "type": "media",
       "multiple": false

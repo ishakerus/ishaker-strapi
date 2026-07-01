@@ -51,6 +51,18 @@
     "isWebsiteVisible": {
       "type": "boolean",
       "default": false
+    },
+    "color": {
+      "type": "string",
+      "unique": false,
+      "required": false
+    },
+    "ad": {
+      "allowedTypes": [
+        "videos"
+      ],
+      "type": "media",
+      "multiple": false
     }
   }
 }

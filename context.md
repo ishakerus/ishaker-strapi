@@ -1,12 +1,12 @@
 # Strapi Deploy Context
 
-This file records the current deployment shape for `ishaker.xyz` so future updates do not repeat the same tunnel and admin-panel mistakes.
+This file records the current Strapi deployment shape for `admin.ishaker.xyz` so future updates do not repeat the same tunnel and admin-panel mistakes.
 
 ## Server
 
 - Host: `ishaker@ishaker` / Tailscale `ishaker@100.101.29.104`
 - App dir: `/home/ishaker/ishaker-app`
-- Public URL: `https://ishaker.xyz`
+- Public URL: `https://admin.ishaker.xyz`
 - Compose CLI on host: `docker compose`
 - Runtime containers:
   - `ishaker-strapi`
@@ -25,7 +25,7 @@ This file records the current deployment shape for `ishaker.xyz` so future updat
 - Docker remote API is not exposed on `100.101.29.104:2375` or `100.101.29.104:2376`, and should stay closed.
 - `GITHUB_TOKEN` was verified for read access to `https://github.com/strapiserver/ishaker-strapi.git`, but it did not have push permission for `strapiserver/ishaker-strapi` during the 2026-06-24 check.
 - A deploy webhook runs on the server at port `9090`, but it only pulls/recreates the existing `strapi` image. It does not publish local source changes by itself.
-- 2026-06-24 deploy used `rsync` from the local `strapi/` tree to `/home/ishaker/ishaker-app`, excluding `.env`, `config.yml`, `data/`, `public/`, `.git/`, `.cache/`, `node_modules/`, bot `dist/`, `deploy-webhook.py`, and `deploy.log`.
+- 2026-06-24 deploy used `rsync` from the local `strapi/` tree to `/home/ishaker/ishaker-app`, excluding `.env`, `data/`, `public/`, `.git/`, `.cache/`, `node_modules/`, bot `dist/`, `deploy-webhook.py`, and `deploy.log`.
 
 ## Persistent state
 
@@ -50,7 +50,7 @@ Rules:
 
 - Strapi listens on container port `1337`.
 - Host maps `1338:1337` on the `ishaker-strapi` container.
-- Cloudflare Tunnel publishes `ishaker.xyz`.
+- Cloudflare Tunnel publishes `admin.ishaker.xyz`.
 - The tunnel token currently pulls a remote-managed ingress that points to `http://localhost:1337`.
 - Because of that, `cloudflared` must share Strapi's network namespace.
 
@@ -101,9 +101,9 @@ An error occurred while requesting the API
 To avoid that on rebuilds:
 
 - `Dockerfile` must set `NODE_ENV=production` before `yarn build`.
-- `Dockerfile` now sets `PUBLIC_URL=https://ishaker.xyz` and `STRAPI_ADMIN_BACKEND_URL=https://ishaker.xyz`.
-- Server `.env` should also keep `PUBLIC_URL=https://ishaker.xyz` and `STRAPI_ADMIN_BACKEND_URL=https://ishaker.xyz` so Strapi's admin build does not fall back to localhost.
-- `config/server.js` already uses `PUBLIC_URL` with fallback `https://ishaker.xyz`
+- `Dockerfile` now sets `PUBLIC_URL=https://admin.ishaker.xyz` and `STRAPI_ADMIN_BACKEND_URL=https://admin.ishaker.xyz`.
+- Server `.env` should also keep `PUBLIC_URL=https://admin.ishaker.xyz` and `STRAPI_ADMIN_BACKEND_URL=https://admin.ishaker.xyz` so Strapi's admin build does not fall back to localhost.
+- `config/server.js` already uses `PUBLIC_URL` with fallback `https://admin.ishaker.xyz`
 - Do not set `url` in `config/admin.js` for this purpose. In this Strapi version that changes the admin path and made `/admin` return `404`.
 
 After a rebuild, verify the served admin bundle does not contain `http://localhost:1337`.
@@ -113,7 +113,7 @@ After a rebuild, verify the served admin bundle does not contain `http://localho
 Root cause:
 
 - The live `/admin/main.ed856941.js` bundle on the server was hardcoded with `backendURL:"http://localhost:1337"`.
-- In browsers, that made Strapi admin API requests go to the visitor's local machine instead of `ishaker.xyz`.
+- In browsers, that made Strapi admin API requests go to the visitor's local machine instead of `admin.ishaker.xyz`.
 - The visible symptom in `/admin` was:
 
 ```text
@@ -124,7 +124,7 @@ An error occurred while requesting the API
 What was checked:
 
 ```bash
-curl -sS https://ishaker.xyz/admin/main.ed856941.js | rg 'window\.strapi=\{backendURL'
+curl -sS https://admin.ishaker.xyz/admin/main.ed856941.js | rg 'window\.strapi=\{backendURL'
 ```
 
 The bad value was visible in the served JS.
@@ -138,7 +138,7 @@ docker exec ishaker-strapi /bin/sh -lc "python3 - <<'PY'
 from pathlib import Path
 p=Path('/opt/app/node_modules/@strapi/admin/build/main.ed856941.js')
 s=p.read_text()
-s=s.replace('http://localhost:1337','https://ishaker.xyz')
+s=s.replace('http://localhost:1337','https://admin.ishaker.xyz')
 p.write_text(s)
 PY"
 ```
@@ -158,20 +158,20 @@ PY"
 3. Verify the browser-facing files:
 
 ```bash
-curl -sS https://ishaker.xyz/admin | grep 'main.ed856941.js?v=20260615-1'
-curl -sS 'https://ishaker.xyz/admin/main.ed856941.js?v=20260615-1' | rg 'window\.strapi=\{backendURL'
-curl -I https://ishaker.xyz/admin/init
+curl -sS https://admin.ishaker.xyz/admin | grep 'main.ed856941.js?v=20260615-1'
+curl -sS 'https://admin.ishaker.xyz/admin/main.ed856941.js?v=20260615-1' | rg 'window\.strapi=\{backendURL'
+curl -I https://admin.ishaker.xyz/admin/init
 ```
 
 Expected results:
 
 - `/admin` references the cache-busted JS URL.
-- That JS contains `backendURL:"https://ishaker.xyz"`.
+- That JS contains `backendURL:"https://admin.ishaker.xyz"`.
 - `/admin/init` returns `200`.
 
 Important follow-up:
 
-- The live patch fixed the running container immediately, but the durable fix is rebuilding from source with `PUBLIC_URL=https://ishaker.xyz` present during the admin build.
+- The live patch fixed the running container immediately, but the durable fix is rebuilding from source with `PUBLIC_URL=https://admin.ishaker.xyz` present during the admin build.
 - If the admin warning comes back after a rebuild, check the served JS first before debugging auth or the tunnel.
 - 2026-06-24: A rebuild still produced `backendURL:"http://localhost:1337"` until the server `.env` was updated with `PUBLIC_URL` and `STRAPI_ADMIN_BACKEND_URL`. The live bundle was patched again and `index.html` was updated to load `/admin/main.ed856941.js?v=20260624-1`. The patched container filesystem was committed back to `darkshrine/ishaker-strapi:latest` on the server.
 
@@ -202,9 +202,9 @@ The script follows the verified rsync deploy path, preserves server state files 
 7. Recreate `ishaker-strapi` carefully. Do not touch named volumes.
 8. Recreate `cloudflared` so it still uses Strapi's network namespace.
 9. Verify:
-   - `curl -I https://ishaker.xyz`
-   - `curl -I https://ishaker.xyz/admin/init`
-   - `curl -sS https://ishaker.xyz/admin | grep 'main.'`
+   - `curl -I https://admin.ishaker.xyz`
+   - `curl -I https://admin.ishaker.xyz/admin/init`
+   - `curl -sS https://admin.ishaker.xyz/admin | grep 'main.'`
 
 Preferred container-only update flow:
 
@@ -250,7 +250,7 @@ docker run -d \
 Then verify:
 
 ```bash
-curl -I https://ishaker.xyz
+curl -I https://admin.ishaker.xyz
 docker logs --tail 50 cloudflared
 ```
 

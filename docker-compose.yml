@@ -13,6 +13,8 @@ services:
       API_TOKEN_SALT: ${API_TOKEN_SALT}
       TRANSFER_TOKEN_SALT: ${TRANSFER_TOKEN_SALT}
       NODE_ENV: ${NODE_ENV}
+      PUBLIC_URL: ${PUBLIC_URL:-https://admin.ishaker.xyz}
+      STRAPI_ADMIN_BACKEND_URL: ${STRAPI_ADMIN_BACKEND_URL:-https://admin.ishaker.xyz}
     volumes:
       - data:/opt/app/data
       - public:/opt/app/public

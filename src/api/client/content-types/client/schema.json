@@ -42,6 +42,15 @@
     },
     "city": {
       "type": "string"
+    },
+    "status": {
+      "type": "enumeration",
+      "enum": [
+        "admin",
+        "client",
+        "blocked"
+      ],
+      "default": "client"
     }
   }
 }
