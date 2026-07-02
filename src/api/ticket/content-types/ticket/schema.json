@@ -4,7 +4,8 @@
   "info": {
     "singularName": "ticket",
     "pluralName": "tickets",
-    "displayName": "ticket"
+    "displayName": "ticket",
+    "description": ""
   },
   "options": {
     "draftAndPublish": false
@@ -15,14 +16,14 @@
       "type": "text",
       "default": "context"
     },
+    "closed": {
+      "type": "boolean",
+      "default": false
+    },
     "client": {
       "type": "relation",
       "relation": "oneToOne",
       "target": "api::client.client"
-    },
-    "closed": {
-      "type": "boolean",
-      "default": false
     }
   }
 }

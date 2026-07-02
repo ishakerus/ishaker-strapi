@@ -1,0 +1,19 @@
+{
+  "kind": "singleType",
+  "collectionName": "creds",
+  "info": {
+    "singularName": "cred",
+    "pluralName": "creds",
+    "displayName": "cred"
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {},
+  "attributes": {
+    "creds": {
+      "type": "json",
+      "required": true
+    }
+  }
+}

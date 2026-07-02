@@ -27,6 +27,9 @@
       "type": "relation",
       "relation": "oneToMany",
       "target": "api::product-line.product-line"
+    },
+    "key": {
+      "type": "string"
     }
   }
 }

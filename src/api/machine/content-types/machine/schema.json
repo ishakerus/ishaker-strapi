@@ -93,6 +93,10 @@
       "type": "relation",
       "relation": "oneToOne",
       "target": "api::machine-type.machine-type"
+    },
+    "machine_key": {
+      "type": "string",
+      "unique": true
     }
   }
 }

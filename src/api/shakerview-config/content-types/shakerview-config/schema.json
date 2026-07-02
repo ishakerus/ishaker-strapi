@@ -1,0 +1,31 @@
+{
+  "kind": "singleType",
+  "collectionName": "shakerview_configs",
+  "info": {
+    "singularName": "shakerview-config",
+    "pluralName": "shakerview-configs",
+    "displayName": "shakerview_config",
+    "description": ""
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {},
+  "attributes": {
+    "kk_address": {
+      "type": "string"
+    },
+    "kk_realm": {
+      "type": "string"
+    },
+    "websocket_address": {
+      "type": "string"
+    },
+    "kk_address_dev": {
+      "type": "string"
+    },
+    "websocket_address_dev": {
+      "type": "string"
+    }
+  }
+}
