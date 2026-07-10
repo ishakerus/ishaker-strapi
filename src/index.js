@@ -3,6 +3,33 @@ const ROLE_ACTIONS_BY_API = {
   client: ['find', 'findOne'],
 };
 
+const ensureGoogleProviderConfig = async (strapi) => {
+  const key = process.env.GOOGLE_CLIENT_ID;
+  const secret = process.env.GOOGLE_CLIENT_SECRET;
+
+  if (!key || !secret) {
+    strapi.log.warn('Google auth bootstrap skipped because GOOGLE_CLIENT_ID or GOOGLE_CLIENT_SECRET is missing.');
+    return;
+  }
+
+  const pluginStore = strapi.store({ type: 'plugin', name: 'users-permissions' });
+  const grantConfig = (await pluginStore.get({ key: 'grant' })) || {};
+  const googleConfig = grantConfig.google || {};
+
+  const nextConfig = {
+    ...grantConfig,
+    google: {
+      ...googleConfig,
+      enabled: true,
+      key,
+      secret,
+      scope: ['email', 'profile'],
+    },
+  };
+
+  await pluginStore.set({ key: 'grant', value: nextConfig });
+};
+
 const ensureApiPermissions = async (strapi, role) => {
   const roleService = strapi.plugin('users-permissions').service('role');
   const fullRole = await roleService.findOne(role.id);
@@ -91,5 +118,6 @@ module.exports = {
 
     await ensureApiPermissions(strapi, authenticatedRole);
     await ensureLocalMachineUser(strapi, authenticatedRole);
+    await ensureGoogleProviderConfig(strapi);
   },
 };

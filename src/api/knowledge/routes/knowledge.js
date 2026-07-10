@@ -1,9 +1,9 @@
 'use strict';
 
 /**
- * ticket router
+ * knowledge router
  */
 
 const { createCoreRouter } = require('@strapi/strapi').factories;
 
-module.exports = createCoreRouter('api::ticket.ticket');
+module.exports = createCoreRouter('api::knowledge.knowledge');

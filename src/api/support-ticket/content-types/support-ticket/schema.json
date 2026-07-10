@@ -1,0 +1,71 @@
+{
+  "kind": "collectionType",
+  "collectionName": "support_tickets",
+  "info": {
+    "singularName": "support-ticket",
+    "pluralName": "support-tickets",
+    "displayName": "support-ticket",
+    "description": ""
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {},
+  "attributes": {
+    "summary": {
+      "type": "richtext"
+    },
+    "status": {
+      "type": "enumeration",
+      "enum": [
+        "open",
+        "waiting_client",
+        "waiting_team",
+        "resolved",
+        "closed"
+      ],
+      "default": "open"
+    },
+    "priority": {
+      "type": "enumeration",
+      "enum": [
+        "low",
+        "normal",
+        "high",
+        "urgent"
+      ]
+    },
+    "category": {
+      "type": "enumeration",
+      "enum": [
+        "dosing",
+        "calibration",
+        "media",
+        "payment",
+        "telemetry",
+        "hardware",
+        "other"
+      ],
+      "default": "other"
+    },
+    "last_message": {
+      "type": "text"
+    },
+    "resolution": {
+      "type": "text"
+    },
+    "support": {
+      "type": "enumeration",
+      "enum": [
+        "artur",
+        "max",
+        "other"
+      ]
+    },
+    "client": {
+      "type": "relation",
+      "relation": "oneToOne",
+      "target": "api::client.client"
+    }
+  }
+}

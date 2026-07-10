@@ -1,0 +1,86 @@
+{
+  "kind": "collectionType",
+  "collectionName": "portal_registration_requests",
+  "info": {
+    "singularName": "portal-registration-request",
+    "pluralName": "portal-registration-requests",
+    "displayName": "Portal Registration Request",
+    "description": "Machine registration requests submitted from the public portal."
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {},
+  "attributes": {
+    "status": {
+      "type": "enumeration",
+      "enum": [
+        "pending",
+        "approved",
+        "rejected"
+      ],
+      "default": "pending"
+    },
+    "requested_at": {
+      "type": "datetime"
+    },
+    "serial_number": {
+      "type": "string",
+      "required": true
+    },
+    "machine_title": {
+      "type": "string"
+    },
+    "company": {
+      "type": "string",
+      "required": true
+    },
+    "contact_name": {
+      "type": "string",
+      "required": true
+    },
+    "email": {
+      "type": "email",
+      "required": true
+    },
+    "portal_auth_provider": {
+      "type": "enumeration",
+      "enum": [
+        "local",
+        "google",
+        "apple",
+        "facebook"
+      ],
+      "default": "local"
+    },
+    "phone": {
+      "type": "string"
+    },
+    "job_title": {
+      "type": "string"
+    },
+    "location": {
+      "type": "string"
+    },
+    "notes": {
+      "type": "text"
+    },
+    "machine": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::machine.machine",
+      "inversedBy": "portal_registration_requests"
+    },
+    "client": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::client.client",
+      "inversedBy": "portal_registration_requests"
+    },
+    "portal_user": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "plugin::users-permissions.user"
+    }
+  }
+}

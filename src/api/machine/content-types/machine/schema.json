@@ -12,14 +12,6 @@
   },
   "pluginOptions": {},
   "attributes": {
-    "type": {
-      "type": "enumeration",
-      "enum": [
-        "small",
-        "big"
-      ],
-      "default": "small"
-    },
     "status": {
       "type": "enumeration",
       "enum": [
@@ -97,6 +89,33 @@
     "machine_key": {
       "type": "string",
       "unique": true
+    },
+    "rustdesk_id": {
+      "type": "string"
+    },
+    "telemetry_reg_code": {
+      "type": "string"
+    },
+    "rustdesk_password": {
+      "type": "string"
+    },
+    "promo_codes": {
+      "type": "relation",
+      "relation": "oneToMany",
+      "target": "api::promo-code.promo-code",
+      "mappedBy": "machine"
+    },
+    "portal_registration_requests": {
+      "type": "relation",
+      "relation": "oneToMany",
+      "target": "api::portal-registration-request.portal-registration-request",
+      "mappedBy": "machine"
+    },
+    "secret": {
+      "type": "string",
+      "required": true,
+      "unique": true,
+      "private": true
     }
   }
 }

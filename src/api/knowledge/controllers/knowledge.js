@@ -1,9 +1,9 @@
 'use strict';
 
 /**
- * ticket controller
+ * knowledge controller
  */
 
 const { createCoreController } = require('@strapi/strapi').factories;
 
-module.exports = createCoreController('api::ticket.ticket');
+module.exports = createCoreController('api::knowledge.knowledge');

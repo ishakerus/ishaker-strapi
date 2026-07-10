@@ -33,6 +33,27 @@
       "required": true,
       "unique": true
     },
+    "portal_email": {
+      "type": "email",
+      "unique": true
+    },
+    "portal_access_enabled": {
+      "type": "boolean",
+      "default": false
+    },
+    "portal_auth_provider": {
+      "type": "enumeration",
+      "enum": [
+        "local",
+        "google",
+        "apple",
+        "facebook"
+      ],
+      "default": "local"
+    },
+    "telemetry_organization_id": {
+      "type": "integer"
+    },
     "country": {
       "type": "string",
       "default": "USA"
@@ -51,6 +72,24 @@
         "blocked"
       ],
       "default": "client"
+    },
+    "users_permissions_users": {
+      "type": "relation",
+      "relation": "oneToMany",
+      "target": "plugin::users-permissions.user",
+      "mappedBy": "client"
+    },
+    "promo_codes": {
+      "type": "relation",
+      "relation": "oneToMany",
+      "target": "api::promo-code.promo-code",
+      "mappedBy": "client"
+    },
+    "portal_registration_requests": {
+      "type": "relation",
+      "relation": "oneToMany",
+      "target": "api::portal-registration-request.portal-registration-request",
+      "mappedBy": "client"
     }
   }
 }
