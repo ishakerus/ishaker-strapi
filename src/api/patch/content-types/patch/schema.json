@@ -1,0 +1,74 @@
+{
+  "kind": "collectionType",
+  "collectionName": "patches",
+  "info": {
+    "singularName": "patch",
+    "pluralName": "patches",
+    "displayName": "patch",
+    "description": ""
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {},
+  "attributes": {
+    "slug": {
+      "type": "string"
+    },
+    "machine_types": {
+      "type": "relation",
+      "relation": "oneToMany",
+      "target": "api::machine-type.machine-type"
+    },
+    "fix_summary": {
+      "type": "richtext"
+    },
+    "isStable": {
+      "type": "boolean",
+      "default": false
+    },
+    "targer_assembly": {
+      "type": "string"
+    },
+    "root_cause": {
+      "type": "text"
+    },
+    "base_md5": {
+      "type": "string"
+    },
+    "patched_md5": {
+      "type": "string"
+    },
+    "backup_filename": {
+      "type": "string"
+    },
+    "github_repo": {
+      "type": "string"
+    },
+    "github_commit": {
+      "type": "string"
+    },
+    "github_url": {
+      "type": "string"
+    },
+    "verification_test": {
+      "type": "text"
+    },
+    "deployed_at": {
+      "type": "string"
+    },
+    "abi_compatible": {
+      "type": "boolean"
+    },
+    "knowledges": {
+      "type": "relation",
+      "relation": "oneToMany",
+      "target": "api::knowledge.knowledge"
+    },
+    "patch": {
+      "type": "relation",
+      "relation": "oneToOne",
+      "target": "api::patch.patch"
+    }
+  }
+}

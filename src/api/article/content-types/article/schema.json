@@ -1,0 +1,56 @@
+{
+  "kind": "collectionType",
+  "collectionName": "articles",
+  "info": {
+    "singularName": "article",
+    "pluralName": "articles",
+    "displayName": "article",
+    "description": ""
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {},
+  "attributes": {
+    "seo_title": {
+      "type": "string"
+    },
+    "seo_description": {
+      "type": "string"
+    },
+    "header": {
+      "type": "string"
+    },
+    "subheader": {
+      "type": "string"
+    },
+    "article": {
+      "type": "richtext"
+    },
+    "isOutdated": {
+      "type": "boolean",
+      "default": false
+    },
+    "machine_types": {
+      "type": "relation",
+      "relation": "oneToMany",
+      "target": "api::machine-type.machine-type"
+    },
+    "key": {
+      "type": "string"
+    },
+    "knowledges": {
+      "type": "relation",
+      "relation": "oneToMany",
+      "target": "api::knowledge.knowledge"
+    },
+    "type": {
+      "type": "enumeration",
+      "enum": [
+        "blog",
+        "page"
+      ],
+      "default": "blog"
+    }
+  }
+}

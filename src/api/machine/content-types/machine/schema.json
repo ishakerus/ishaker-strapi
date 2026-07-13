@@ -65,7 +65,7 @@
       "type": "string",
       "default": "1"
     },
-    "bootstrap_version": {
+    "specs": {
       "type": "string"
     },
     "last_seen_at": {
@@ -113,9 +113,17 @@
     },
     "secret": {
       "type": "string",
-      "required": true,
+      "required": false,
       "unique": true,
       "private": true
+    },
+    "state": {
+      "type": "json"
+    },
+    "patch": {
+      "type": "relation",
+      "relation": "oneToOne",
+      "target": "api::patch.patch"
     }
   }
 }
