@@ -124,6 +124,12 @@
       "type": "relation",
       "relation": "oneToOne",
       "target": "api::patch.patch"
+    },
+    "product_lines": {
+      "type": "relation",
+      "relation": "manyToMany",
+      "target": "api::product-line.product-line",
+      "inversedBy": "machines"
     }
   }
 }

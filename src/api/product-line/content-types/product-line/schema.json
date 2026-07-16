@@ -4,7 +4,8 @@
   "info": {
     "singularName": "product-line",
     "pluralName": "product-lines",
-    "displayName": "product line"
+    "displayName": "product line",
+    "description": ""
   },
   "options": {
     "draftAndPublish": false
@@ -18,7 +19,52 @@
     "products": {
       "type": "relation",
       "relation": "oneToMany",
-      "target": "api::product.product"
+      "target": "api::product.product",
+      "mappedBy": "product_line"
+    },
+    "cup": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::cup.cup"
+    },
+    "brands": {
+      "type": "relation",
+      "relation": "manyToMany",
+      "target": "api::brand.brand",
+      "inversedBy": "product_lines"
+    },
+    "author": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "plugin::users-permissions.user"
+    },
+    "custom_splash": {
+      "type": "relation",
+      "relation": "oneToOne",
+      "target": "api::splash.splash"
+    },
+    "isPopular": {
+      "type": "boolean",
+      "default": false
+    },
+    "isActive": {
+      "type": "boolean",
+      "default": true
+    },
+    "base_product_line": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::product-line.product-line"
+    },
+    "is_template": {
+      "type": "boolean",
+      "default": false
+    },
+    "machines": {
+      "type": "relation",
+      "relation": "manyToMany",
+      "target": "api::machine.machine",
+      "mappedBy": "product_lines"
     }
   }
 }

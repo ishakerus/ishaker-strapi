@@ -12,34 +12,13 @@
   },
   "pluginOptions": {},
   "attributes": {
-    "key": {
-      "type": "string",
-      "required": true,
-      "unique": true
-    },
     "description": {
       "type": "text"
     },
     "name": {
       "type": "string",
-      "required": true
-    },
-    "product_type": {
-      "type": "relation",
-      "relation": "oneToOne",
-      "target": "api::product-type.product-type"
-    },
-    "product_purpose": {
-      "type": "relation",
-      "relation": "oneToOne",
-      "target": "api::product-purpose.product-purpose"
-    },
-    "category": {
-      "type": "enumeration",
-      "enum": [
-        "Порошок",
-        "Концентрат"
-      ]
+      "required": true,
+      "unique": true
     },
     "taste": {
       "type": "relation",
@@ -50,6 +29,89 @@
       "type": "relation",
       "relation": "oneToMany",
       "target": "api::component.component"
+    },
+    "nutrition": {
+      "type": "component",
+      "repeatable": true,
+      "component": "nutrition.fact"
+    },
+    "dosage": {
+      "type": "component",
+      "repeatable": false,
+      "component": "recipe.dosage"
+    },
+    "serving_qty": {
+      "type": "decimal",
+      "default": 100
+    },
+    "serving_unit": {
+      "type": "enumeration",
+      "enum": [
+        "g",
+        "ml"
+      ],
+      "default": "g"
+    },
+    "product_type": {
+      "type": "enumeration",
+      "enum": [
+        "powder",
+        "concentrate"
+      ],
+      "default": "powder"
+    },
+    "isActive": {
+      "type": "boolean",
+      "default": true
+    },
+    "author": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "plugin::users-permissions.user"
+    },
+    "custom_circle": {
+      "type": "relation",
+      "relation": "oneToOne",
+      "target": "api::circle.circle"
+    },
+    "custom_splash": {
+      "type": "relation",
+      "relation": "oneToOne",
+      "target": "api::splash.splash"
+    },
+    "custom_main": {
+      "type": "media",
+      "multiple": false,
+      "required": false,
+      "allowedTypes": [
+        "images"
+      ]
+    },
+    "isPopular": {
+      "type": "boolean"
+    },
+    "product_line": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::product-line.product-line",
+      "inversedBy": "products"
+    },
+    "product_purpose": {
+      "type": "enumeration",
+      "enum": [
+        "milkshake",
+        "sport nutrition"
+      ],
+      "default": "sport nutrition"
+    },
+    "base_product": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::product.product"
+    },
+    "media_key": {
+      "type": "string",
+      "unique": true
     }
   }
 }
