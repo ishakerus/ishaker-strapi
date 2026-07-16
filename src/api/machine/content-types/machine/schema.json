@@ -125,6 +125,9 @@
       "relation": "oneToOne",
       "target": "api::patch.patch"
     },
+    "fleet_status": {
+      "type": "json"
+    },
     "product_lines": {
       "type": "relation",
       "relation": "manyToMany",
