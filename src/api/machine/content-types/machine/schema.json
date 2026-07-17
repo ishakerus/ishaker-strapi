@@ -133,6 +133,12 @@
       "relation": "manyToMany",
       "target": "api::product-line.product-line",
       "inversedBy": "machines"
+    },
+    "cells": {
+      "type": "relation",
+      "relation": "oneToMany",
+      "target": "api::machine-cell.machine-cell",
+      "mappedBy": "machine"
     }
   }
 }

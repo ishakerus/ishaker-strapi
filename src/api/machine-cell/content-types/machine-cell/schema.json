@@ -1,0 +1,42 @@
+{
+  "kind": "collectionType",
+  "collectionName": "machine_cells",
+  "info": {
+    "singularName": "machine-cell",
+    "pluralName": "machine-cells",
+    "displayName": "machine cell",
+    "description": "Explicit assignment of a product to a physical powder container on a machine"
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {},
+  "attributes": {
+    "machine": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::machine.machine",
+      "inversedBy": "cells"
+    },
+    "position": {
+      "type": "integer",
+      "required": true
+    },
+    "product": {
+      "type": "relation",
+      "relation": "oneToOne",
+      "target": "api::product.product"
+    },
+    "isActive": {
+      "type": "boolean",
+      "default": true
+    },
+    "cell_category": {
+      "type": "enumeration",
+      "enum": [
+        "powder",
+        "concentrate"
+      ]
+    }
+  }
+}
