@@ -170,13 +170,34 @@ async function resolveCells(strapi, machine) {
   return { cells: pc || [], source: 'preset:' + preset.id };
 }
 
+function bearer(ctx) {
+  const h = ctx.request.header.authorization || '';
+  return h.startsWith('Bearer ') ? h.slice(7).trim() : null;
+}
+
+// A machine may present EITHER the fleet-wide CATALOG_TOKEN or its OWN `secret`.
+//
+// The per-machine secret is what bootstrap already generates and stores at registration
+// (machine.secret, 64 hex, private), so a freshly bootstrapped unit can write a working
+// fleet.json with a credential it is holding anyway — no shared token to distribute, and
+// nothing for an operator to paste per machine. It is also strictly better security: a
+// leaked per-machine secret exposes one machine's catalog, not the whole fleet's.
+//
+// The shared token stays valid so machines provisioned before this keep working.
+function authorized(ctx, machine) {
+  const token = bearer(ctx);
+  if (!token) return false;
+  const shared = process.env.CATALOG_TOKEN;
+  if (shared && token === shared) return true;
+  return Boolean(machine && machine.secret && token === machine.secret);
+}
+
 module.exports = createCoreController('api::machine.machine', ({ strapi }) => ({
   async catalog(ctx) {
-    const expected = process.env.CATALOG_TOKEN;
-    if (expected) {
-      const auth = ctx.request.header.authorization || '';
-      if (auth !== `Bearer ${expected}`) return ctx.unauthorized('bad catalog token');
-    }
+    // Auth is checked AFTER the machine is resolved: the accepted credential may be this
+    // machine's own secret. Reject a request with no bearer at all up front so an
+    // unauthenticated caller cannot probe which serials exist.
+    if (!bearer(ctx)) return ctx.unauthorized('missing bearer token');
 
     // --- resolve machine by serial: EXACT match first, digits-only fallback.
     // (A digits-only hit can collide with a stale duplicate record, e.g.
@@ -187,20 +208,24 @@ module.exports = createCoreController('api::machine.machine', ({ strapi }) => ({
       preset: { fields: ['id', 'isActive'] },
       machine_type: { fields: ['id', 'name'] },
     };
+    const mFields = ['id', 'secret'];
     let machines = await strapi.entityService.findMany('api::machine.machine', {
       filters: { serial_number: serial },
+      fields: mFields,
       populate: mPopulate,
       limit: 1,
     });
     if (!(machines && machines.length) && digits && digits !== serial) {
       machines = await strapi.entityService.findMany('api::machine.machine', {
         filters: { serial_number: digits },
+        fields: mFields,
         populate: mPopulate,
         limit: 1,
       });
     }
     const machine = machines && machines[0];
     if (!machine) return ctx.notFound(`no machine for serial ${serial}`);
+    if (!authorized(ctx, machine)) return ctx.unauthorized('bad catalog token');
 
     // --- the catalog IS the contents of the containers ---
     // Previously this read machines.product_lines, a SECOND binding that had to be
@@ -315,17 +340,13 @@ module.exports = createCoreController('api::machine.machine', ({ strapi }) => ({
    *   - categoryConfigMachine is a JSON *string* of a CustomFormField[]
    */
   async planogram(ctx) {
-    const expected = process.env.CATALOG_TOKEN;
-    if (expected) {
-      const auth = ctx.request.header.authorization || '';
-      if (auth !== `Bearer ${expected}`) return ctx.unauthorized('bad catalog token');
-    }
+    if (!bearer(ctx)) return ctx.unauthorized('missing bearer token');
 
     const serial = ctx.params.serial;
     const digits = String(serial).replace(/\D/g, '');
     const machines = await strapi.entityService.findMany('api::machine.machine', {
       filters: { $or: [{ serial_number: serial }, ...(digits ? [{ serial_number: digits }] : [])] },
-      fields: ['id'],
+      fields: ['id', 'secret'],
       populate: {
         preset: { fields: ['id', 'isActive'] },
         machine_type: { fields: ['id', 'name'] },
@@ -334,6 +355,7 @@ module.exports = createCoreController('api::machine.machine', ({ strapi }) => ({
     });
     const machine = machines && machines[0];
     if (!machine) return ctx.notFound(`no machine for serial ${serial}`);
+    if (!authorized(ctx, machine)) return ctx.unauthorized('bad catalog token');
 
     const { cells, source: cellSource } = await resolveCells(strapi, machine);
     const maxContainers = CONTAINERS[(machine.machine_type && machine.machine_type.name) || ''] || 0;
