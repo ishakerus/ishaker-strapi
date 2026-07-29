@@ -576,6 +576,20 @@ module.exports = createCoreController('api::machine.machine', ({ strapi }) => ({
     }
     const clientId = machine.client.id;
 
+    // The portal scopes a client's library by `author -> user -> client`
+    // (`filters[author][client][id][$eq]` in pages/product-lines and in
+    // getMachineCatalogProducts), and `product` has no client relation at all —
+    // so an authorless clone is invisible there and every container renders
+    // "product is not in this library". Stamp the client's portal user on
+    // everything we create.
+    const clientUsers = await strapi.entityService.findMany('plugin::users-permissions.user', {
+      filters: { client: { id: clientId } },
+      fields: ['id', 'username'],
+      sort: { id: 'asc' },
+      limit: 1,
+    });
+    const authorId = clientUsers && clientUsers.length ? clientUsers[0].id : null;
+
     const body = ctx.request.body || {};
     const force = body.force === true || (body.data && body.data.force === true);
 
@@ -629,7 +643,13 @@ module.exports = createCoreController('api::machine.machine', ({ strapi }) => ({
       lines: { created: [], reused: [] },
       products: { created: [], reused: [] },
       cells: { created: [], skipped: [] },
+      author: authorId,
     };
+    if (!authorId) {
+      // Not fatal: the kiosk reads cells, not authorship. But the client will
+      // not see the catalog in the portal until a portal user exists.
+      out.warning = `client ${clientId} has no portal user — the clones are authorless and will not appear in the portal library`;
+    }
     const lineCache = new Map();
     const rel = (v) => (v && v.id ? v.id : null);
     // Strip ids off embedded components: an id belongs to the TEMPLATE's row,
@@ -682,6 +702,7 @@ module.exports = createCoreController('api::machine.machine', ({ strapi }) => ({
               base_product_line: srcLine.id,
               is_template: false,
               isActive: true,
+              author: authorId,
               isPopular: srcLine.isPopular === true,
               cup: rel(srcLine.cup),
               custom_splash: rel(srcLine.custom_splash),
@@ -709,6 +730,7 @@ module.exports = createCoreController('api::machine.machine', ({ strapi }) => ({
             name: src.name,
             description: src.description,
             product_line: line.id,
+            author: authorId,
             taste: rel(src.taste),
             brand: rel(src.brand),
             cup: rel(src.cup),
