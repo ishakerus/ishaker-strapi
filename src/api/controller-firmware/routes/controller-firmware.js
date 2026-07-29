@@ -4,6 +4,6 @@
  * controller-firmware router
  */
 
-const { createCoreRoute } = require('@strapi/strapi').factories;
+const { createCoreRouter } = require('@strapi/strapi').factories;
 
-module.exports = createCoreRoute('api::controller-firmware.controller-firmware');
+module.exports = createCoreRouter('api::controller-firmware.controller-firmware');
