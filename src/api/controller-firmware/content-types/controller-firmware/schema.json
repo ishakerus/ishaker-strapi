@@ -1,0 +1,33 @@
+{
+  "kind": "collectionType",
+  "collectionName": "controller_firmwares",
+  "info": {
+    "singularName": "controller-firmware",
+    "pluralName": "controller-firmwares",
+    "displayName": "controller firmware",
+    "description": "MCU controller firmware image (the AVR board on /dev/ttyS1), NOT ShakerView. Mirrors api::patch: isStable is the release gate, machine_types scopes it to a model."
+  },
+  "options": { "draftAndPublish": false },
+  "pluginOptions": {},
+  "attributes": {
+    "version": { "type": "string", "required": true },
+    "slug": { "type": "string" },
+    "hex_filename": { "type": "string", "default": "Shkr_M_Con_V3.hex" },
+    "hex_md5": { "type": "string" },
+    "hex": { "type": "media", "multiple": false, "allowedTypes": ["files"] },
+    "machine_types": {
+      "type": "relation",
+      "relation": "oneToMany",
+      "target": "api::machine-type.machine-type"
+    },
+    "isStable": { "type": "boolean", "default": false },
+    "release_date": { "type": "string" },
+    "changelog": { "type": "text" },
+    "needs_water_recalibration": { "type": "boolean", "default": true },
+    "knowledges": {
+      "type": "relation",
+      "relation": "oneToMany",
+      "target": "api::knowledge.knowledge"
+    }
+  }
+}
