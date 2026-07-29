@@ -526,4 +526,230 @@ module.exports = createCoreController('api::machine.machine', ({ strapi }) => ({
     ctx.type = 'application/json';
     return payload;
   },
+
+  /**
+   * POST /api/machines/:id/apply-preset
+   *
+   * Materialise the machine's bound preset as the CLIENT's own catalog:
+   * client-owned product lines -> client-owned products -> this machine's
+   * machine-cell rows (position + price carried over from the preset cells).
+   *
+   * Registration binds the machine to a client and nothing else, so until this
+   * runs the client's portal shows no product lines at all while the kiosk
+   * happily sells the preset (resolveCells falls back to it). After it runs the
+   * machine has its own cells, which means /catalog and /planogram switch to
+   * the client's copies on the next 5-minute FleetCatalog pull — and the client
+   * can rename, re-price and re-taste them without touching the shared template.
+   *
+   * Idempotent and never destructive:
+   *   - a machine that already has cells is left alone (`applied:false`),
+   *     unless `force:true`, which then only fills positions that are still free;
+   *   - a line the client already cloned from the same template is reused
+   *     (matched on `base_product_line`), likewise a product of the same name
+   *     inside that line — so a re-run cannot duplicate the catalog.
+   *
+   * Deliberately NOT copied from the template product:
+   *   - `media_key`  — it is `unique`; the clone gets its media key from
+   *     taste/custom_main exactly like the original (see productKey()).
+   *   - `components` — a oneToMany with no inverse, so re-pointing those rows
+   *     would STEAL them from the template. The kiosk payloads read `nutrition`
+   *     (an embedded component, copied by value), not this relation.
+   */
+  async applyPreset(ctx) {
+    const id = Number(ctx.params.id);
+    if (!Number.isInteger(id) || id < 1) return ctx.badRequest('machine id must be a positive integer');
+
+    const machine = await strapi.entityService.findOne('api::machine.machine', id, {
+      fields: ['id', 'serial_number', 'title'],
+      populate: {
+        client: { fields: ['id', 'company'] },
+        preset: { fields: ['id', 'name', 'isActive'] },
+      },
+    });
+    if (!machine) return ctx.notFound(`machine ${id} not found`);
+    if (!machine.client) {
+      return ctx.badRequest(`machine ${id} has no client — bind it to a client before applying the preset`);
+    }
+    const preset = machine.preset && machine.preset.isActive !== false ? machine.preset : null;
+    if (!preset) {
+      return ctx.badRequest(`machine ${id} has no active preset to copy from`);
+    }
+    const clientId = machine.client.id;
+
+    const body = ctx.request.body || {};
+    const force = body.force === true || (body.data && body.data.force === true);
+
+    const existing = await strapi.entityService.findMany('api::machine-cell.machine-cell', {
+      filters: { machine: { id } },
+      fields: ['id', 'position'],
+      limit: 100,
+    });
+    if (existing.length && !force) {
+      return {
+        applied: false,
+        reason: 'machine already has its own cells — the client catalog is live, refusing to overwrite it',
+        machine: id,
+        client: clientId,
+        cells: existing.length,
+      };
+    }
+    const taken = new Set(existing.map((c) => Number(c.position)));
+
+    const presetCells = await strapi.entityService.findMany('api::preset-cell.preset-cell', {
+      filters: { preset: { id: preset.id } },
+      sort: { position: 'asc' },
+      limit: 100,
+      populate: {
+        product: {
+          populate: {
+            taste: { fields: ['id'] },
+            brand: { fields: ['id'] },
+            cup: { fields: ['id'] },
+            custom_main: { fields: ['id'] },
+            custom_splash: { fields: ['id'] },
+            custom_circle: { fields: ['id'] },
+            preview: { fields: ['id'] },
+            video: { fields: ['id'] },
+            nutrition: true,
+            dosage: true,
+            product_line: {
+              populate: { cup: { fields: ['id'] }, custom_splash: { fields: ['id'] } },
+            },
+          },
+        },
+      },
+    });
+
+    const out = {
+      applied: true,
+      machine: id,
+      serial: machine.serial_number,
+      client: clientId,
+      preset: { id: preset.id, name: preset.name },
+      lines: { created: [], reused: [] },
+      products: { created: [], reused: [] },
+      cells: { created: [], skipped: [] },
+    };
+    const lineCache = new Map();
+    const rel = (v) => (v && v.id ? v.id : null);
+    // Strip ids off embedded components: an id belongs to the TEMPLATE's row,
+    // and passing it back would move that row onto the clone.
+    const noId = (o) => {
+      if (!o) return null;
+      const c = { ...o };
+      delete c.id;
+      return c;
+    };
+
+    for (const pc of presetCells) {
+      const position = Number(pc.position);
+      const src = pc.product;
+      if (!src) {
+        out.cells.skipped.push({ presetCell: pc.id, reason: 'no product on the preset cell' });
+        continue;
+      }
+      if (!Number.isInteger(position) || position < 1) {
+        out.cells.skipped.push({ presetCell: pc.id, reason: `bad position ${pc.position} (containers are 1-based)` });
+        continue;
+      }
+      if (taken.has(position)) {
+        out.cells.skipped.push({ presetCell: pc.id, position, reason: 'position already assigned on this machine' });
+        continue;
+      }
+      const srcLine = src.product_line;
+      if (!srcLine) {
+        out.cells.skipped.push({ presetCell: pc.id, position, reason: `product ${src.id} "${src.name}" belongs to no product line` });
+        continue;
+      }
+
+      // --- 1. the client's own copy of the template line ---
+      let line = lineCache.get(srcLine.id);
+      if (!line) {
+        const found = await strapi.entityService.findMany('api::product-line.product-line', {
+          filters: { client: { id: clientId }, base_product_line: { id: srcLine.id } },
+          fields: ['id', 'name'],
+          limit: 1,
+        });
+        if (found && found.length) {
+          line = found[0];
+          out.lines.reused.push({ id: line.id, name: line.name, from: srcLine.id });
+        } else {
+          line = await strapi.entityService.create('api::product-line.product-line', {
+            fields: ['id', 'name'],
+            data: {
+              name: srcLine.name,
+              client: clientId,
+              base_product_line: srcLine.id,
+              is_template: false,
+              isActive: true,
+              isPopular: srcLine.isPopular === true,
+              cup: rel(srcLine.cup),
+              custom_splash: rel(srcLine.custom_splash),
+            },
+          });
+          out.lines.created.push({ id: line.id, name: line.name, from: srcLine.id });
+        }
+        lineCache.set(srcLine.id, line);
+      }
+
+      // --- 2. the client's own copy of the product, inside that line ---
+      const dupe = await strapi.entityService.findMany('api::product.product', {
+        filters: { product_line: { id: line.id }, name: { $eqi: src.name } },
+        fields: ['id', 'name'],
+        limit: 1,
+      });
+      let product;
+      if (dupe && dupe.length) {
+        product = dupe[0];
+        out.products.reused.push({ id: product.id, name: product.name, line: line.id });
+      } else {
+        product = await strapi.entityService.create('api::product.product', {
+          fields: ['id', 'name'],
+          data: {
+            name: src.name,
+            description: src.description,
+            product_line: line.id,
+            taste: rel(src.taste),
+            brand: rel(src.brand),
+            cup: rel(src.cup),
+            custom_main: rel(src.custom_main),
+            custom_splash: rel(src.custom_splash),
+            custom_circle: rel(src.custom_circle),
+            preview: rel(src.preview),
+            video: rel(src.video),
+            nutrition: (src.nutrition || []).map(noId),
+            dosage: noId(src.dosage),
+            serving_qty: src.serving_qty,
+            serving_unit: src.serving_unit,
+            product_type: src.product_type,
+            product_purpose: src.product_purpose,
+            isActive: src.isActive !== false,
+            isPopular: src.isPopular === true,
+          },
+        });
+        out.products.created.push({ id: product.id, name: product.name, line: line.id, from: src.id });
+      }
+
+      // --- 3. the physical container assignment ---
+      const cell = await strapi.entityService.create('api::machine-cell.machine-cell', {
+        fields: ['id', 'position', 'price'],
+        data: {
+          machine: id,
+          product: product.id,
+          position,
+          price: pc.price,
+          isActive: pc.isActive !== false,
+          cell_category: pc.cell_category || 'powder',
+        },
+      });
+      taken.add(position);
+      out.cells.created.push({ id: cell.id, position, price: cell.price, product: product.id });
+    }
+
+    if (!out.cells.created.length) {
+      out.applied = false;
+      out.reason = 'no preset cell could be applied';
+    }
+    return out;
+  },
 }));
