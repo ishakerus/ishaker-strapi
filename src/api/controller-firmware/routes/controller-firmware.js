@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * controller-firmware route
+ * controller-firmware router
  */
 
 const { createCoreRoute } = require('@strapi/strapi').factories;
