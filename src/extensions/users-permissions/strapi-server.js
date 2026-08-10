@@ -12,6 +12,12 @@ module.exports = (plugin) => {
   const { ApplicationError } = utils.errors;
   const originalRegister = plugin.controllers.auth.register;
   const originalCallback = plugin.controllers.auth.callback;
+  const originalMe = plugin.controllers.user.me;
+
+  const findPortalRole = () =>
+    strapi.query('plugin::users-permissions.role').findOne({
+      where: { type: 'portal_client' },
+    });
 
   const syncClientPortalAccess = async ({ clientId, email, provider }) => {
     if (!clientId || !email) return;
@@ -39,9 +45,15 @@ module.exports = (plugin) => {
       throw new ApplicationError('No client account is configured for this email address.');
     }
 
+    const portalRole = await findPortalRole();
+    if (!portalRole?.id) {
+      throw new ApplicationError('The Portal Client role is not configured.');
+    }
+
     await strapi.entityService.update('plugin::users-permissions.user', user.id, {
       data: {
         client: client.id,
+        role: portalRole.id,
       },
     });
 
@@ -74,9 +86,15 @@ module.exports = (plugin) => {
     const userId = ctx.response?.body?.user?.id;
     if (!userId) return;
 
+    const portalRole = await findPortalRole();
+    if (!portalRole?.id) {
+      throw new ApplicationError('The Portal Client role is not configured.');
+    }
+
     await strapi.entityService.update('plugin::users-permissions.user', userId, {
       data: {
         client: clientId,
+        role: portalRole.id,
       },
     });
 
@@ -97,6 +115,33 @@ module.exports = (plugin) => {
     if (!user?.id) return;
 
     await attachClientToUserByEmail(user, provider);
+  };
+
+  plugin.controllers.user.me = async (ctx) => {
+    await originalMe(ctx);
+
+    const userId = ctx.state.user?.id;
+    if (!userId || !ctx.body) return;
+
+    const user = await strapi.entityService.findOne(
+      'plugin::users-permissions.user',
+      userId,
+      { populate: ['role', 'client'] }
+    );
+
+    ctx.body.role = user?.role
+      ? {
+          id: user.role.id,
+          name: user.role.name,
+          type: user.role.type,
+        }
+      : null;
+    ctx.body.client = user?.client
+      ? {
+          id: user.client.id,
+          company: user.client.company,
+        }
+      : null;
   };
 
   return plugin;

@@ -1,0 +1,68 @@
+{
+  "kind": "collectionType",
+  "collectionName": "tastes",
+  "info": {
+    "singularName": "taste",
+    "pluralName": "tastes",
+    "displayName": "taste",
+    "description": ""
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {},
+  "attributes": {
+    "name": {
+      "type": "string",
+      "required": true
+    },
+    "main": {
+      "type": "media",
+      "multiple": false,
+      "required": true,
+      "allowedTypes": [
+        "images"
+      ]
+    },
+    "splash": {
+      "type": "media",
+      "multiple": true,
+      "required": false,
+      "allowedTypes": [
+        "images"
+      ]
+    },
+    "circle": {
+      "type": "media",
+      "multiple": false,
+      "required": true,
+      "allowedTypes": [
+        "images"
+      ]
+    },
+    "elements": {
+      "type": "media",
+      "multiple": true,
+      "required": false,
+      "allowedTypes": [
+        "images"
+      ]
+    },
+    "isWebsiteVisible": {
+      "type": "boolean",
+      "default": false
+    },
+    "color": {
+      "type": "string",
+      "unique": false,
+      "required": false
+    },
+    "ad": {
+      "allowedTypes": [
+        "videos"
+      ],
+      "type": "media",
+      "multiple": false
+    }
+  }
+}

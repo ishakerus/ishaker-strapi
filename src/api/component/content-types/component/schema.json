@@ -4,7 +4,8 @@
   "info": {
     "singularName": "component",
     "pluralName": "components",
-    "displayName": "component"
+    "displayName": "component",
+    "description": ""
   },
   "options": {
     "draftAndPublish": false
@@ -21,8 +22,16 @@
         "mg",
         "g",
         "mcg",
-        "kJ"
+        "kJ",
+        "kcal"
       ]
+    },
+    "default_value": {
+      "type": "decimal"
+    },
+    "isRoot": {
+      "type": "boolean",
+      "default": true
     }
   }
 }

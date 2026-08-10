@@ -6,6 +6,8 @@ services:
     restart: always
     env_file: .env
     environment:
+      # cloudflared may resolve localhost to ::1; listen on both IPv6 and IPv4.
+      HOST: "::"
       DATABASE_CLIENT: sqlite
       DATABASE_FILENAME: ./data/data.db
       JWT_SECRET: ${JWT_SECRET}
@@ -65,9 +67,10 @@ services:
 
   cloudflared:
     container_name: cloudflared
-    image: cloudflare/cloudflared:latest
+    # Pin the connector so a deploy cannot silently change tunnel behavior.
+    image: cloudflare/cloudflared:2026.5.1
     restart: always
-    command: tunnel --protocol http2 --config /etc/cloudflared/config.yml run
+    command: tunnel --config /etc/cloudflared/config.yml run
     network_mode: "service:strapi"
     env_file:
       - .env

@@ -3,7 +3,7 @@ token: ${TUNNEL_TOKEN}
 
 ingress:
   - hostname: admin.ishaker.xyz
-    service: http://localhost:1337
+    service: http://127.0.0.1:1337
   - hostname: tg.ishaker.xyz
     service: http://telegram-bot:3000
   - hostname: wa.ishaker.xyz

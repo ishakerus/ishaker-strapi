@@ -13,7 +13,9 @@
   "pluginOptions": {},
   "attributes": {
     "name": {
-      "type": "string"
+      "type": "string",
+      "unique": true,
+      "required": true
     },
     "logo": {
       "type": "media",
@@ -23,13 +25,15 @@
         "images"
       ]
     },
-    "product_lines": {
+    "isPopular": {
+      "type": "boolean",
+      "default": false
+    },
+    "products": {
       "type": "relation",
       "relation": "oneToMany",
-      "target": "api::product-line.product-line"
-    },
-    "key": {
-      "type": "string"
+      "target": "api::product.product",
+      "mappedBy": "brand"
     }
   }
 }

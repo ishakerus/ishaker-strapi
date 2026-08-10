@@ -1,0 +1,41 @@
+{
+  "kind": "collectionType",
+  "collectionName": "translation_entries",
+  "info": {
+    "singularName": "translation-entry",
+    "pluralName": "translation-entries",
+    "displayName": "translation entry",
+    "description": "The translated value of one key in one language, with a review status for translation QA"
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {},
+  "attributes": {
+    "translation": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::translation.translation",
+      "inversedBy": "entries"
+    },
+    "language": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::language.language",
+      "inversedBy": "entries"
+    },
+    "value": {
+      "type": "text",
+      "required": true
+    },
+    "status": {
+      "type": "enumeration",
+      "enum": [
+        "draft",
+        "reviewed",
+        "approved"
+      ],
+      "default": "draft"
+    }
+  }
+}

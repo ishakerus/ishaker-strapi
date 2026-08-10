@@ -17,8 +17,7 @@
     },
     "name": {
       "type": "string",
-      "required": true,
-      "unique": true
+      "required": true
     },
     "taste": {
       "type": "relation",
@@ -69,6 +68,17 @@
       "relation": "manyToOne",
       "target": "plugin::users-permissions.user"
     },
+    "brand": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::brand.brand",
+      "inversedBy": "products"
+    },
+    "cup": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::cup.cup"
+    },
     "custom_circle": {
       "type": "relation",
       "relation": "oneToOne",
@@ -104,14 +114,25 @@
       ],
       "default": "sport nutrition"
     },
-    "base_product": {
-      "type": "relation",
-      "relation": "manyToOne",
-      "target": "api::product.product"
-    },
     "media_key": {
       "type": "string",
       "unique": true
+    },
+    "preview": {
+      "type": "media",
+      "multiple": false,
+      "required": false,
+      "allowedTypes": [
+        "videos",
+        "images"
+      ]
+    },
+    "video": {
+      "allowedTypes": [
+        "videos"
+      ],
+      "type": "media",
+      "multiple": false
     }
   }
 }

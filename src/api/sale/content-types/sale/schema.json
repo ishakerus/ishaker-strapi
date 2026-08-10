@@ -1,0 +1,78 @@
+{
+  "kind": "collectionType",
+  "collectionName": "sales",
+  "info": {
+    "singularName": "sale",
+    "pluralName": "sales",
+    "displayName": "sale",
+    "description": "A single Nayax payment transaction, ingested from a client's Nayax account and mapped to a machine. Strapi-native replacement for telemetry sales."
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {},
+  "attributes": {
+    "nayax_transaction_id": {
+      "type": "string",
+      "required": true,
+      "unique": true
+    },
+    "nayax_terminal_id": {
+      "type": "string"
+    },
+    "machine": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::machine.machine",
+      "inversedBy": "sales"
+    },
+    "client": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::client.client",
+      "inversedBy": "sales"
+    },
+    "amount": {
+      "type": "decimal"
+    },
+    "currency": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::currency.currency"
+    },
+    "currency_code": {
+      "type": "string"
+    },
+    "payment_method": {
+      "type": "string"
+    },
+    "card_brand": {
+      "type": "string"
+    },
+    "product_name": {
+      "type": "string"
+    },
+    "machine_cell": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::machine-cell.machine-cell"
+    },
+    "status": {
+      "type": "enumeration",
+      "enum": [
+        "authorized",
+        "settled",
+        "refunded",
+        "declined",
+        "unknown"
+      ],
+      "default": "settled"
+    },
+    "occurred_at": {
+      "type": "datetime"
+    },
+    "raw": {
+      "type": "json"
+    }
+  }
+}

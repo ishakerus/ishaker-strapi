@@ -7,7 +7,8 @@
     "dev": "NODE_ENV=development strapi develop",
     "start": "strapi start",
     "build": "strapi build",
-    "strapi": "strapi"
+    "strapi": "strapi",
+    "test": "node --test tests/*.test.js"
   },
   "devDependencies": {},
   "dependencies": {

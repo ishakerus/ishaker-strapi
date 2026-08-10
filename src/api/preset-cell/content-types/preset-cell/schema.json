@@ -1,0 +1,46 @@
+{
+  "kind": "collectionType",
+  "collectionName": "preset_cells",
+  "info": {
+    "singularName": "preset-cell",
+    "pluralName": "preset-cells",
+    "displayName": "preset cell",
+    "description": "One planogram row of a preset: which product sits in which physical container, at what suggested price"
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {},
+  "attributes": {
+    "preset": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::preset.preset",
+      "inversedBy": "cells"
+    },
+    "position": {
+      "type": "integer",
+      "required": true
+    },
+    "product": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::product.product"
+    },
+    "price": {
+      "type": "decimal"
+    },
+    "cell_category": {
+      "type": "enumeration",
+      "enum": [
+        "powder",
+        "concentrate"
+      ],
+      "default": "powder"
+    },
+    "isActive": {
+      "type": "boolean",
+      "default": true
+    }
+  }
+}

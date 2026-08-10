@@ -96,6 +96,26 @@ function tasteMediaKey(p) {
   return productKey(p);
 }
 
+// PLANOGRAM ONLY. The value the C# drops into Taste.Name. That field is BOTH the
+// localization key ("Taste.<name>") and, when the key is missing, what the screen
+// actually prints -- MissingKeyFallback() strips the "Taste." prefix and returns the
+// rest. Media never uses it; media comes from `taste.name` (tasteMediaKey) below.
+//
+// So this must NOT be changed for tastes that have a Strapi taste relation:
+// Localization/Taste.csv was generated from the same uploaded-filename convention
+// tasteMediaKey() uses, and 123 of the 168 known tastes differ from their filename by
+// more than case. Sending a real name for those would lose both the translated label
+// and the TasteAnalog colour that Taste.color reads from the same row.
+//
+// A product created in the portal has no taste relation, so its key can never match a
+// CSV row and the screen just prints the key. There, the product's own name beats a
+// filename stem -- which is how a re-uploaded "mango-sherbet2.png" ended up on screen
+// as "mango-sherbet2" instead of "Mango Sherbet" (machine 25011718, 2026-08-08).
+function tasteDisplayKey(p) {
+  if (p.taste && p.taste.main && p.taste.main.name) return tasteMediaKey(p);
+  return p.name || tasteMediaKey(p);
+}
+
 function dosageFields(d) {
   const v = (x, fb) => String(x === null || x === undefined ? fb : x);
   const src = d || {};
@@ -446,7 +466,7 @@ module.exports = createCoreController('api::machine.machine', ({ strapi }) => ({
       products.push({
         cellNumbers: [cellNumber],
         ingredientId: p.id,
-        name: productKey(p),
+        name: tasteDisplayKey(p),
         mediaKey: productKey(p),
         hexColor: (p.custom_splash && p.custom_splash.color) || null,
         isActive: true,

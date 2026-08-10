@@ -51,6 +51,9 @@
         "page"
       ],
       "default": "blog"
+    },
+    "code": {
+      "type": "string"
     }
   }
 }

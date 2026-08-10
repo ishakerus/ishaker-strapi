@@ -16,6 +16,10 @@
       "type": "string",
       "required": true
     },
+    "container_count": {
+      "type": "integer",
+      "min": 1
+    },
     "loading_screen_video": {
       "type": "media",
       "multiple": false,
@@ -44,6 +48,13 @@
       "type": "relation",
       "relation": "oneToMany",
       "target": "api::tutorial.tutorial"
+    },
+    "preview": {
+      "allowedTypes": [
+        "images"
+      ],
+      "type": "media",
+      "multiple": false
     }
   }
 }

@@ -1,0 +1,67 @@
+{
+  "kind": "collectionType",
+  "collectionName": "currencies",
+  "info": {
+    "singularName": "currency",
+    "pluralName": "currencies",
+    "displayName": "currency",
+    "description": "Settlement currency for a machine; prices are stored in major units and formatted per these rules (Strapi-native replacement for telemetry HardSettings.Currency multipliers)"
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {},
+  "attributes": {
+    "code": {
+      "type": "string",
+      "required": true,
+      "unique": true
+    },
+    "name": {
+      "type": "string"
+    },
+    "symbol": {
+      "type": "string"
+    },
+    "symbol_position": {
+      "type": "enumeration",
+      "enum": [
+        "before",
+        "after"
+      ],
+      "default": "before"
+    },
+    "decimal_digits": {
+      "type": "integer",
+      "default": 2
+    },
+    "rounding": {
+      "type": "decimal",
+      "default": 0
+    },
+    "thousands_separator": {
+      "type": "string",
+      "default": ","
+    },
+    "decimal_separator": {
+      "type": "string",
+      "default": "."
+    },
+    "isActive": {
+      "type": "boolean",
+      "default": true
+    },
+    "machines": {
+      "type": "relation",
+      "relation": "oneToMany",
+      "target": "api::machine.machine",
+      "mappedBy": "currency"
+    },
+    "clients": {
+      "type": "relation",
+      "relation": "oneToMany",
+      "target": "api::client.client",
+      "mappedBy": "currency"
+    }
+  }
+}

@@ -1,0 +1,65 @@
+{
+  "kind": "collectionType",
+  "collectionName": "presets",
+  "info": {
+    "singularName": "preset",
+    "pluralName": "presets",
+    "displayName": "preset",
+    "description": "A reusable, shippable machine configuration (Plug & Pour): planogram + default currency/language/catalog, applied before Nayax setup"
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {},
+  "attributes": {
+    "name": {
+      "type": "string",
+      "required": true
+    },
+    "slug": {
+      "type": "uid",
+      "targetField": "name"
+    },
+    "description": {
+      "type": "text"
+    },
+    "isDefault": {
+      "type": "boolean",
+      "default": false
+    },
+    "isActive": {
+      "type": "boolean",
+      "default": true
+    },
+    "is_template": {
+      "type": "boolean",
+      "default": false
+    },
+    "machine_type": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::machine-type.machine-type"
+    },
+    "currency": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::currency.currency"
+    },
+    "language": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::language.language"
+    },
+    "product_line": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::product-line.product-line"
+    },
+    "cells": {
+      "type": "relation",
+      "relation": "oneToMany",
+      "target": "api::preset-cell.preset-cell",
+      "mappedBy": "preset"
+    }
+  }
+}

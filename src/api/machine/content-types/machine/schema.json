@@ -196,6 +196,15 @@
       "type": "relation",
       "relation": "oneToOne",
       "target": "api::controller-firmware.controller-firmware"
+    },
+    "nickname": {
+      "type": "string"
+    },
+    "readiness": {
+      "type": "json"
+    },
+    "health": {
+      "type": "json"
     }
   }
 }

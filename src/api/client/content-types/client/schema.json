@@ -28,6 +28,12 @@
       "target": "api::machine.machine",
       "mappedBy": "client"
     },
+    "product_lines": {
+      "type": "relation",
+      "relation": "oneToMany",
+      "target": "api::product-line.product-line",
+      "mappedBy": "client"
+    },
     "company": {
       "type": "string",
       "required": true,
@@ -89,6 +95,41 @@
       "type": "relation",
       "relation": "oneToMany",
       "target": "api::portal-registration-request.portal-registration-request",
+      "mappedBy": "client"
+    },
+    "currency": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::currency.currency",
+      "inversedBy": "clients"
+    },
+    "nayax_token": {
+      "type": "string",
+      "private": true
+    },
+    "nayax_actor_id": {
+      "type": "string"
+    },
+    "nayax_status": {
+      "type": "enumeration",
+      "enum": [
+        "unconfigured",
+        "ok",
+        "error"
+      ],
+      "default": "unconfigured"
+    },
+    "nayax_error": {
+      "type": "text",
+      "private": true
+    },
+    "nayax_last_sync_at": {
+      "type": "datetime"
+    },
+    "sales": {
+      "type": "relation",
+      "relation": "oneToMany",
+      "target": "api::sale.sale",
       "mappedBy": "client"
     }
   }

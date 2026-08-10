@@ -24,7 +24,7 @@
     },
     "product": {
       "type": "relation",
-      "relation": "oneToOne",
+      "relation": "manyToOne",
       "target": "api::product.product"
     },
     "isActive": {
@@ -37,6 +37,19 @@
         "powder",
         "concentrate"
       ]
+    },
+    "price": {
+      "type": "decimal"
+    },
+    "amount_kg": {
+      "type": "decimal",
+      "default": 0,
+      "min": 0
+    },
+    "slot_key": {
+      "type": "string",
+      "private": true,
+      "unique": true
     }
   }
 }

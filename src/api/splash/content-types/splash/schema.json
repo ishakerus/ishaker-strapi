@@ -1,0 +1,33 @@
+{
+  "kind": "collectionType",
+  "collectionName": "splashes",
+  "info": {
+    "singularName": "splash",
+    "pluralName": "splashes",
+    "displayName": "splash"
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {},
+  "attributes": {
+    "isEmpty": {
+      "type": "boolean"
+    },
+    "name": {
+      "type": "string",
+      "required": true
+    },
+    "images": {
+      "allowedTypes": [
+        "images"
+      ],
+      "type": "media",
+      "multiple": true,
+      "required": true
+    },
+    "color": {
+      "type": "string"
+    }
+  }
+}

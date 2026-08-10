@@ -24,22 +24,6 @@
         "images"
       ]
     },
-    "splash": {
-      "type": "media",
-      "multiple": true,
-      "required": false,
-      "allowedTypes": [
-        "images"
-      ]
-    },
-    "circle": {
-      "type": "media",
-      "multiple": false,
-      "required": true,
-      "allowedTypes": [
-        "images"
-      ]
-    },
     "elements": {
       "type": "media",
       "multiple": true,
@@ -52,17 +36,24 @@
       "type": "boolean",
       "default": false
     },
-    "color": {
-      "type": "string",
-      "unique": false,
-      "required": false
-    },
-    "ad": {
-      "allowedTypes": [
-        "videos"
+    "submission_status": {
+      "type": "enumeration",
+      "enum": [
+        "pending",
+        "approved",
+        "rejected"
       ],
-      "type": "media",
-      "multiple": false
+      "default": "approved"
+    },
+    "default_splash": {
+      "type": "relation",
+      "relation": "oneToOne",
+      "target": "api::splash.splash"
+    },
+    "default_circle": {
+      "type": "relation",
+      "relation": "oneToOne",
+      "target": "api::circle.circle"
     }
   }
 }

@@ -22,21 +22,21 @@
       "target": "api::product.product",
       "mappedBy": "product_line"
     },
-    "cup": {
+    "cups": {
       "type": "relation",
-      "relation": "manyToOne",
+      "relation": "oneToMany",
       "target": "api::cup.cup"
-    },
-    "brands": {
-      "type": "relation",
-      "relation": "manyToMany",
-      "target": "api::brand.brand",
-      "inversedBy": "product_lines"
     },
     "author": {
       "type": "relation",
       "relation": "manyToOne",
       "target": "plugin::users-permissions.user"
+    },
+    "client": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::client.client",
+      "inversedBy": "product_lines"
     },
     "custom_splash": {
       "type": "relation",

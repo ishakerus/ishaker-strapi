@@ -1,0 +1,39 @@
+{
+  "collectionName": "components_recipe_dosages",
+  "info": {
+    "displayName": "dosage",
+    "description": "Machine pour recipe: drink volume, water, product mass, calibration factor"
+  },
+  "options": {},
+  "attributes": {
+    "full_drink_volume": {
+      "type": "decimal",
+      "default": 300,
+      "required": true
+    },
+    "water": {
+      "type": "decimal",
+      "default": 270,
+      "required": true
+    },
+    "product": {
+      "type": "decimal",
+      "default": 30,
+      "required": true
+    },
+    "conversion_factor": {
+      "type": "decimal",
+      "default": 4,
+      "required": true
+    },
+    "full_drink_price": {
+      "type": "decimal"
+    },
+    "small_drink_volume": {
+      "type": "decimal"
+    },
+    "small_drink_price": {
+      "type": "decimal"
+    }
+  }
+}

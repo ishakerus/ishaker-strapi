@@ -1,0 +1,30 @@
+{
+  "kind": "collectionType",
+  "collectionName": "circles",
+  "info": {
+    "singularName": "circle",
+    "pluralName": "circles",
+    "displayName": "Circle",
+    "description": ""
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {},
+  "attributes": {
+    "images": {
+      "type": "media",
+      "multiple": true,
+      "required": true,
+      "allowedTypes": [
+        "images"
+      ]
+    },
+    "name": {
+      "type": "string"
+    },
+    "color": {
+      "type": "string"
+    }
+  }
+}

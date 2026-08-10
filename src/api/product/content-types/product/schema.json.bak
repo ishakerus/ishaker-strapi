@@ -1,0 +1,55 @@
+{
+  "kind": "collectionType",
+  "collectionName": "products",
+  "info": {
+    "singularName": "product",
+    "pluralName": "products",
+    "displayName": "product",
+    "description": ""
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {},
+  "attributes": {
+    "key": {
+      "type": "string",
+      "required": true,
+      "unique": true
+    },
+    "description": {
+      "type": "text"
+    },
+    "name": {
+      "type": "string",
+      "required": true
+    },
+    "product_type": {
+      "type": "relation",
+      "relation": "oneToOne",
+      "target": "api::product-type.product-type"
+    },
+    "product_purpose": {
+      "type": "relation",
+      "relation": "oneToOne",
+      "target": "api::product-purpose.product-purpose"
+    },
+    "category": {
+      "type": "enumeration",
+      "enum": [
+        "Порошок",
+        "Концентрат"
+      ]
+    },
+    "taste": {
+      "type": "relation",
+      "relation": "oneToOne",
+      "target": "api::taste.taste"
+    },
+    "components": {
+      "type": "relation",
+      "relation": "oneToMany",
+      "target": "api::component.component"
+    }
+  }
+}

@@ -4,7 +4,8 @@
   "info": {
     "singularName": "cup",
     "pluralName": "cups",
-    "displayName": "cup"
+    "displayName": "cup",
+    "description": ""
   },
   "options": {
     "draftAndPublish": false
@@ -15,20 +16,22 @@
       "type": "string",
       "required": true
     },
-    "splash": {
-      "allowedTypes": [
-        "images"
-      ],
-      "type": "media",
-      "multiple": true
-    },
     "image": {
-      "allowedTypes": [
-        "images"
-      ],
       "type": "media",
       "multiple": false,
-      "required": true
+      "required": true,
+      "allowedTypes": [
+        "images"
+      ]
+    },
+    "default_splash": {
+      "type": "relation",
+      "relation": "oneToOne",
+      "target": "api::splash.splash"
+    },
+    "isPopular": {
+      "type": "boolean",
+      "default": false
     }
   }
 }

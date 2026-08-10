@@ -1,0 +1,33 @@
+{
+  "kind": "collectionType",
+  "collectionName": "translations",
+  "info": {
+    "singularName": "translation",
+    "pluralName": "translations",
+    "displayName": "translation",
+    "description": "A single localization key (e.g. PaymentScreen.pay). Values per language live in translation-entry."
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {},
+  "attributes": {
+    "key": {
+      "type": "string",
+      "required": true,
+      "unique": true
+    },
+    "namespace": {
+      "type": "string"
+    },
+    "description": {
+      "type": "text"
+    },
+    "entries": {
+      "type": "relation",
+      "relation": "oneToMany",
+      "target": "api::translation-entry.translation-entry",
+      "mappedBy": "translation"
+    }
+  }
+}

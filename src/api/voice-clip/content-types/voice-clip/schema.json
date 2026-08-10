@@ -1,0 +1,60 @@
+{
+  "kind": "collectionType",
+  "collectionName": "voice_clips",
+  "info": {
+    "singularName": "voice-clip",
+    "pluralName": "voice-clips",
+    "displayName": "voice clip",
+    "description": "A per-language WAV voice-over played by ShakerView AudioPlayer. Synced to Media/Audio/{CODE}/{token}{CODE}.wav. Audio analog of translation-entry."
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {},
+  "attributes": {
+    "language": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::language.language",
+      "inversedBy": "voice_clips"
+    },
+    "category": {
+      "type": "enumeration",
+      "enum": [
+        "event",
+        "screen",
+        "cup",
+        "payment",
+        "button"
+      ],
+      "required": true
+    },
+    "key": {
+      "type": "string",
+      "description": "Filename token WITHOUT the language suffix, e.g. ThankYou / Preparing / an ApplicationScreen name / a PaymentType name / Touch2SelectShaker. For category=cup leave blank and use the cup relation."
+    },
+    "cup": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::cup.cup"
+    },
+    "audio": {
+      "type": "media",
+      "multiple": false,
+      "required": false,
+      "allowedTypes": [
+        "files",
+        "audios"
+      ]
+    },
+    "status": {
+      "type": "enumeration",
+      "enum": [
+        "draft",
+        "reviewed",
+        "approved"
+      ],
+      "default": "draft"
+    }
+  }
+}

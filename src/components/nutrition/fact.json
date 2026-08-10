@@ -1,0 +1,17 @@
+{
+  "collectionName": "components_nutrition_facts",
+  "info": {
+    "displayName": "nutrition fact",
+    "description": "One nutrition/ingredient line: name + amount + unit"
+  },
+  "options": {},
+  "attributes": {
+    "name": { "type": "string", "required": true },
+    "qty": { "type": "decimal", "required": true },
+    "unit": {
+      "type": "enumeration",
+      "enum": ["g", "mg", "mcg", "kcal", "kJ", "ml", "%"],
+      "default": "g"
+    }
+  }
+}
