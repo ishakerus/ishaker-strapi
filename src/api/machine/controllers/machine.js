@@ -60,14 +60,35 @@ const stem = (f) => String(f || '').replace(/\.[^.]+$/, '');
 const slug = (n) => String(n || '').toLowerCase().trim().replace(/\s+/g, '-').replace(/[^a-z0-9_-]/g, '');
 const media = (rel) => (rel && rel.data ? rel.data.attributes || rel.data : rel) || null;
 
-// Machine cup folder key: splash frame prefix before "_splash_NN" wins; else
-// image stem minus a leading "cup-"; else name slug (matches load_strapi_media).
+// Machine cup folder key, shipped as planogram sportPit.name and catalog cup name:
+// explicit media_key wins, else the cup's own image stem minus a leading "cup-", else
+// the splash frame prefix, else the name slug. MUST stay identical to cup_key() in
+// load_product_media.py, which creates the folders this string points at.
+//
+// The splash prefix used to come first. That held while every cup owned an animation
+// named after it (bcaa_splash_01.png), and broke when the shared "Color ..." splashes
+// arrived: they are all cut from one source whose frames are sport-water_splash_NN.png,
+// so 93 of 95 cups collapsed onto the key "sport-water" and no cup choice a client made
+// could ever reach the screen. The pusher renames frames to <key>_splash_NN.png anyway,
+// so reading the source frame names was deriving the key from something we discard.
+// A key is only usable if it can be a folder name; the pusher applies the same test, and
+// the two must reject the same strings or they stop pointing at each other.
+const VALID_KEY = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
+
 function cupKey(cup) {
   if (!cup) return 'default';
+  const explicit = (cup.media_key || '').trim();
+  if (VALID_KEY.test(explicit)) return explicit;
+  if (cup.image && cup.image.name) {
+    const k = stem(cup.image.name).replace(/^cup-/, '');
+    if (VALID_KEY.test(k)) return k;
+  }
   const frames = cup.default_splash && cup.default_splash.images;
   const first = Array.isArray(frames) && frames[0];
-  if (first && /_splash_\d+/.test(first.name)) return first.name.split('_splash_')[0];
-  if (cup.image && cup.image.name) return stem(cup.image.name).replace(/^cup-/, '');
+  if (first && /_splash_\d+/.test(first.name)) {
+    const k = first.name.split('_splash_')[0];
+    if (VALID_KEY.test(k)) return k;
+  }
   return slug(cup.name);
 }
 
@@ -154,11 +175,12 @@ const CELL_POPULATE = {
       taste: { populate: { main: true, default_splash: { populate: { images: true } } } },
       custom_main: true,
       custom_splash: true,
+      cup: { populate: { image: true, default_splash: { populate: { images: true } } } },
       nutrition: true,
       dosage: true,
       product_line: {
         populate: {
-          cup: { populate: { image: true, default_splash: { populate: { images: true } } } },
+          cups: { populate: { image: true, default_splash: { populate: { images: true } } } },
           brands: { populate: { logo: true } },
         },
       },
@@ -273,7 +295,6 @@ module.exports = createCoreController('api::machine.machine', ({ strapi }) => ({
     for (const line of lines) {
       if (line.isActive === false) continue;
       const legacyBrand = (line.brands && line.brands[0]) || { id: 0, name: 'iShaker', logo: null };
-      const view = { id: (line.cup && line.cup.id) || 0, name: cupKey(line.cup) };
       const lineByBrand = new Map();
 
       for (const p of line.products || []) {
@@ -297,6 +318,11 @@ module.exports = createCoreController('api::machine.machine', ({ strapi }) => ({
         const splashColor =
           (p.custom_splash && p.custom_splash.color) ||
           (p.taste && p.taste.default_splash && p.taste.default_splash.color) || null;
+        const selectedCup = p.cup || (line.cups && line.cups[0]);
+        const view = {
+          id: (selectedCup && selectedCup.id) || 0,
+          name: cupKey(selectedCup),
+        };
 
         outLine.ingredients.push({
           id: p.id,
@@ -457,7 +483,9 @@ module.exports = createCoreController('api::machine.machine', ({ strapi }) => ({
 
       const cat = CELL_CATEGORY[p.product_type] || CELL_CATEGORY.powder;
       const purpose = PURPOSE[p.product_purpose] || { id: 0, name: '' };
-      const cup = line && line.cup;
+      // A product may override its line's single default cup. The override is validated by
+      // the portal against the root line's cup catalog before it is saved.
+      const cup = p.cup || (line && line.cups && line.cups[0]);
       const productAmt = Number(d.product) || 30;
       const servingQty = Number(p.serving_qty) || 100;
       const ratio = productAmt / servingQty;
@@ -483,6 +511,7 @@ module.exports = createCoreController('api::machine.machine', ({ strapi }) => ({
         cellCategory: cat,
         cellPurpose: purpose,
         sportPit: { id: (cup && cup.id) || 0, name: cupKey(cup) },
+        sportPits: [{ id: (cup && cup.id) || 0, name: cupKey(cup) }],
         // `name` here is consumed as MediaKey, NOT as a display name — see tasteMediaKey().
         taste: { id: p.taste ? p.taste.id : p.id, name: tasteMediaKey(p) },
         prices,
@@ -535,6 +564,64 @@ module.exports = createCoreController('api::machine.machine', ({ strapi }) => ({
         cellWaters: [],
         cellDisposables: [],
       },
+    };
+
+    const etag = '"' + crypto.createHash('md5').update(JSON.stringify(payload)).digest('hex') + '"';
+    ctx.set('ETag', etag);
+    if (ctx.request.header['if-none-match'] === etag) {
+      ctx.status = 304;
+      return;
+    }
+    ctx.type = 'application/json';
+    return payload;
+  },
+
+  /**
+   * GET /api/machines/:serial/settings  (Authorization: Bearer <CATALOG_TOKEN | machine.secret>)
+   *
+   * Kiosk settings that are neither catalog nor planogram. Today that is exactly
+   * one field: the interface language.
+   *
+   * Why a third endpoint instead of a field on the other two: /catalog and
+   * /planogram both carry a TELEMETRY protocol shape (ProcessFullDataBaseResponse
+   * and ProcessCellStoreExportRequestAnswer parse them in unpatched code). An
+   * extra field there is either dropped on the floor or breaks the parse. This
+   * payload is ours end to end, so it can grow (currency, presets) without
+   * touching the vendor shapes.
+   *
+   * `name` is the SimpleLocalization COLUMN HEADER, not the language's English
+   * name: LocalizationManager indexes Dictionary[MainLanguage.Name] and the
+   * shipped CSVs head the French column "Français", not "French". language
+   * .app_name overrides where the header differs; for every other language the
+   * plain name already IS the header.
+   *
+   * A machine with no language bound (or an inactive one) gets body:null and the
+   * kiosk keeps what it has. Never substitute a default here — overwriting a
+   * working kiosk's language because a Strapi field is empty is worse than doing
+   * nothing at all.
+   */
+  async settings(ctx) {
+    if (!bearer(ctx)) return ctx.unauthorized('missing bearer token');
+
+    const serial = ctx.params.serial;
+    const digits = String(serial).replace(/\D/g, '');
+    const machines = await strapi.entityService.findMany('api::machine.machine', {
+      filters: { $or: [{ serial_number: serial }, ...(digits ? [{ serial_number: digits }] : [])] },
+      fields: ['id', 'secret'],
+      populate: { language: { fields: ['id', 'code', 'name', 'app_name', 'isActive'] } },
+      limit: 1,
+    });
+    const machine = machines && machines[0];
+    if (!machine) return ctx.notFound(`no machine for serial ${serial}`);
+    if (!authorized(ctx, machine)) return ctx.unauthorized('bad catalog token');
+
+    const lang = machine.language;
+    const usable = lang && lang.isActive !== false && lang.code && (lang.app_name || lang.name);
+    const payload = {
+      type: 'machineSettingsExport',
+      body: usable
+        ? { mainLanguage: { name: lang.app_name || lang.name, abbreviation: lang.code } }
+        : null,
     };
 
     const etag = '"' + crypto.createHash('md5').update(JSON.stringify(payload)).digest('hex') + '"';
@@ -647,7 +734,7 @@ module.exports = createCoreController('api::machine.machine', ({ strapi }) => ({
             nutrition: true,
             dosage: true,
             product_line: {
-              populate: { cup: { fields: ['id'] }, custom_splash: { fields: ['id'] } },
+              populate: { cups: { fields: ['id'] }, custom_splash: { fields: ['id'] } },
             },
           },
         },
@@ -724,7 +811,7 @@ module.exports = createCoreController('api::machine.machine', ({ strapi }) => ({
               isActive: true,
               author: authorId,
               isPopular: srcLine.isPopular === true,
-              cup: rel(srcLine.cup),
+              cups: srcLine.cups && srcLine.cups[0] ? [rel(srcLine.cups[0])] : [],
               custom_splash: rel(srcLine.custom_splash),
             },
           });
