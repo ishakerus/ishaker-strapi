@@ -32,6 +32,19 @@
       "type": "decimal",
       "required": true
     },
+    "qty": {
+      "type": "integer",
+      "min": 1,
+      "default": 100
+    },
+    "used_count": {
+      "type": "integer",
+      "default": 0,
+      "min": 0
+    },
+    "redemptions": {
+      "type": "json"
+    },
     "start_at": {
       "type": "datetime",
       "required": true
