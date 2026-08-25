@@ -152,13 +152,20 @@ function dosageFields(d) {
 // Only prices the kiosk accepts survive: price > 0 AND volume >= 50. A product
 // that ends up with zero usable prices aborts the ENTIRE cellStore answer
 // downstream (TelemetryMessage.DataError), so such cells are dropped instead.
+//
+// Volumes ship as INTEGERS. The kiosk deserialises prices[].volume into an int, so a
+// fractional serving size (12.5 g -> full_drink_volume 212.5) made it throw
+// "Input string '212.5' is not a valid integer" and skip the ENTIRE planogram, which
+// froze that machine on its last good one without anything looking wrong in Strapi
+// (bone / 26041826, 2026-08-14..18). Rounding here keeps one bad cell from taking the
+// whole planogram down; the millilitre lost is below what the dispenser can meter.
 function pricesFor(cell, d) {
   const out = [];
   const full = cell.price != null ? Number(cell.price) : Number(d.full_drink_price);
-  const fullVol = Number(d.full_drink_volume) || 300;
+  const fullVol = Math.round(Number(d.full_drink_volume) || 300);
   if (full > 0 && fullVol >= 50) out.push({ id: cell.id, volume: fullVol, price: full });
   const small = Number(d.small_drink_price);
-  const smallVol = Number(d.small_drink_volume);
+  const smallVol = Math.round(Number(d.small_drink_volume));
   if (small > 0 && smallVol >= 50) out.push({ id: cell.id * 1000 + 1, volume: smallVol, price: small });
   return out;
 }
@@ -166,7 +173,7 @@ function pricesFor(cell, d) {
 // Physical powder containers per model. STOPGAP: this belongs on
 // machine-type as a `container_count` field, but schema changes are dev-only and
 // the dev instance is unreachable. Unknown model -> upper bound not enforced.
-const CONTAINERS = { 'shaker s': 4, 'shaker touch': 8 };
+const CONTAINERS = { 'shaker s': 4, milkshaker: 4, 'shaker touch': 8 };
 
 const CELL_POPULATE = {
   product: {
@@ -212,26 +219,227 @@ async function resolveCells(strapi, machine) {
   return { cells: pc || [], source: 'preset:' + preset.id };
 }
 
-function bearer(ctx) {
-  const h = ctx.request.header.authorization || '';
-  return h.startsWith('Bearer ') ? h.slice(7).trim() : null;
+const {
+  bearer,
+  authorized,
+  findMachineBySerial,
+  resolveMachineBySerial,
+} = require('../../../utils/machine-identity');
+
+// ===========================================================================
+// FREE MODE — drinks poured for free, set from the portal OR from the kiosk's
+// own service menu, per machine.
+//
+// Strapi stores INTENT (on/off + how long), never a running clock: machine
+// clocks on this fleet drift by hours, so the countdown is run by the kiosk
+// itself and Strapi hands it `remainingSeconds` recomputed from ITS clock on
+// every poll. minutes = 0 means "until somebody turns it off" (forever), the
+// same convention the portal input uses; the ceiling is 3600 minutes.
+//
+// Conflict rule is the one the cells already use, deliberately clock-free:
+// every write bumps `free_mode_rev`, and a writer sends the rev it last saw as
+// `base_rev`. A mismatch means somebody else moved first and the write is
+// rejected with the authoritative state attached, so one round trip is always
+// enough to converge.
+// ===========================================================================
+const FREE_MODE_MAX_MINUTES = 3600;
+
+function freeModeState(machine) {
+  const minutes = Math.max(0, Math.min(FREE_MODE_MAX_MINUTES, Number(machine.free_mode_minutes || 0)));
+  const rev = Number(machine.free_mode_rev || 0);
+  const startedAt = machine.free_mode_started_at ? new Date(machine.free_mode_started_at) : null;
+  const stored = machine.free_mode === true;
+
+  // A finite window that has run out reads as OFF even before anybody wrote that
+  // back: the kiosk may have been unplugged when its own timer should have fired.
+  let remainingSeconds = null;
+  let expired = false;
+  if (stored && minutes > 0) {
+    const started = startedAt ? startedAt.getTime() : Date.now();
+    const left = Math.round((started + minutes * 60000 - Date.now()) / 1000);
+    remainingSeconds = left > 0 ? left : 0;
+    expired = left <= 0;
+  }
+
+  return {
+    enabled: stored && !expired,
+    minutes,
+    remainingSeconds,
+    startedAt: startedAt ? startedAt.toISOString() : null,
+    rev,
+    source: machine.free_mode_source || null,
+    expired,
+  };
 }
 
-// A machine may present EITHER the fleet-wide CATALOG_TOKEN or its OWN `secret`.
+const FREE_MODE_FIELDS = [
+  'id', 'secret', 'serial_number',
+  'free_mode', 'free_mode_minutes', 'free_mode_started_at', 'free_mode_rev', 'free_mode_source',
+];
+
+function parseFreeModeInput(body) {
+  if (!body || typeof body !== 'object') return { error: 'body must be an object' };
+  if (typeof body.enabled !== 'boolean') return { error: 'enabled must be a boolean' };
+  const raw = body.minutes === undefined || body.minutes === null ? 0 : body.minutes;
+  const minutes = Number(raw);
+  if (!Number.isInteger(minutes) || minutes < 0 || minutes > FREE_MODE_MAX_MINUTES) {
+    return { error: `minutes must be an integer 0..${FREE_MODE_MAX_MINUTES} (0 = forever)` };
+  }
+  return { enabled: body.enabled, minutes };
+}
+
+// The write both writers share. `source` is who asked; `baseRev` is enforced only
+// when the caller supplies one (the portal talks to a screen a human is looking
+// at, the kiosk syncs unattended and must not clobber a newer portal edit).
+async function applyFreeMode(strapi, machine, { enabled, minutes, source, baseRev }) {
+  const current = freeModeState(machine);
+  if (baseRev !== undefined && baseRev !== null && Number(baseRev) !== current.rev) {
+    return {
+      accepted: false,
+      reason: 'stale_rev',
+      detail: `sent base_rev ${Number(baseRev)}, machine is at rev ${current.rev}`,
+      state: current,
+    };
+  }
+
+  // Restart the clock whenever the window itself changes: turning it on, or
+  // re-arming it with a different length while it is already running.
+  const restart = enabled && (!current.enabled || minutes !== current.minutes);
+  const data = {
+    free_mode: enabled,
+    free_mode_minutes: minutes,
+    free_mode_rev: current.rev + 1,
+    free_mode_source: source,
+  };
+  if (restart) data.free_mode_started_at = new Date().toISOString();
+  if (!enabled) data.free_mode_started_at = null;
+
+  const updated = await strapi.entityService.update('api::machine.machine', machine.id, {
+    fields: FREE_MODE_FIELDS,
+    data,
+  });
+  return { accepted: true, state: freeModeState(updated) };
+}
+
+async function cellState(strapi, machineId) {
+  const rows = await strapi.entityService.findMany('api::machine-cell.machine-cell', {
+    filters: { machine: { id: machineId } },
+    fields: ['position', 'isActive', 'price', 'amount_kg', 'rev', 'local_source', 'local_synced_at'],
+    sort: { position: 'asc' },
+    limit: 100,
+  });
+  return rows.map((r) => ({
+    position: Number(r.position),
+    isActive: r.isActive !== false,
+    price: r.price === null || r.price === undefined ? null : Number(r.price),
+    amount_kg: r.amount_kg === null || r.amount_kg === undefined ? null : Number(r.amount_kg),
+    rev: Number(r.rev || 0),
+    local_source: r.local_source || 'portal',
+    local_synced_at: r.local_synced_at || null,
+  }));
+}
+
+// ETag + 304 for the machine-facing localization payload. The body is ~40 KB and
+// the kiosk polls it on the FleetCatalog cycle, so not re-sending an unchanged
+// one is the difference between a few bytes and a few megabytes a day per machine.
+const sendLocalization = (ctx, payload) => {
+  const etag = '"' + crypto.createHash('md5').update(JSON.stringify(payload)).digest('hex') + '"';
+  ctx.set('ETag', etag);
+  if (ctx.request.header['if-none-match'] === etag) {
+    ctx.status = 304;
+    return;
+  }
+  ctx.type = 'application/json';
+  return payload;
+};
+
+// ===========================================================================
+// PROMO CODES — validated HERE, not by the telemetry cabinet.
 //
-// The per-machine secret is what bootstrap already generates and stores at registration
-// (machine.secret, 64 hex, private), so a freshly bootstrapped unit can write a working
-// fleet.json with a credential it is holding anyway — no shared token to distribute, and
-// nothing for an operator to paste per machine. It is also strictly better security: a
-// leaked per-machine secret exposes one machine's catalog, not the whole fleet's.
+// The kiosk used to ask manage.ishakerusa.com over its telemetry socket, so a code
+// created in the client portal (which only ever wrote to Strapi) could never be
+// redeemed. Promo codes now live in ONE place: `api::promo-code`, written by the
+// portal, read by the machine through these two endpoints.
 //
-// The shared token stays valid so machines provisioned before this keep working.
-function authorized(ctx, machine) {
-  const token = bearer(ctx);
-  if (!token) return false;
-  const shared = process.env.CATALOG_TOKEN;
-  if (shared && token === shared) return true;
-  return Boolean(machine && machine.secret && token === machine.secret);
+// `reason` values are not free text — the kiosk feeds them straight into the
+// localisation key `PromoError.<reason>`, so only strings the shipped CSVs already
+// carry may be returned: NOT_FOUND, EXPIRED, WRONG_TIME, USE_EXCEED, Inactive.
+// An unknown reason renders as the raw key on the payment screen.
+//
+// Redemption is counted on the DRINK, not on the check: the kiosk calls
+// /promo-redeem from SaleData.AddNewSale, i.e. once the machine has committed to
+// pouring. Each call carries the sale uuid and is idempotent on it — a retry, or a
+// second machine replaying the same sale, cannot spend the code twice.
+// ===========================================================================
+const PROMO_FIELDS = [
+  'id', 'code', 'discount_type', 'amount', 'qty', 'used_count',
+  'redemptions', 'start_at', 'end_at', 'status',
+];
+
+// Kept small on purpose: the kiosk shows one line of text, and every extra
+// distinction is another key that has to exist in 24 languages.
+function promoVerdict(promo, machine, now) {
+  if (!promo) return { reason: 'NOT_FOUND' };
+
+  // Scope. A promo bound to a machine is valid on THAT machine only; otherwise the
+  // client's whole fleet may use it. A promo bound to neither belongs to nobody and
+  // is treated as missing rather than as global — a code that leaked into the table
+  // without an owner must not become fleet-wide free drinks.
+  const promoMachineId = promo.machine && promo.machine.id;
+  const promoClientId = promo.client && promo.client.id;
+  const machineClientId = machine.client && machine.client.id;
+  if (promoMachineId) {
+    if (promoMachineId !== machine.id) return { reason: 'NOT_FOUND' };
+  } else if (!promoClientId || !machineClientId || promoClientId !== machineClientId) {
+    return { reason: 'NOT_FOUND' };
+  }
+
+  if (promo.status === 'cancelled') return { reason: 'Inactive' };
+
+  const start = promo.start_at ? new Date(promo.start_at).getTime() : null;
+  const end = promo.end_at ? new Date(promo.end_at).getTime() : null;
+  if (start && now < start) return { reason: 'WRONG_TIME' };
+  if (end && now > end) return { reason: 'EXPIRED' };
+
+  // qty is the MAXIMUM number of redemptions. Null/0 would silently mean "unlimited"
+  // to one reader and "none" to another, so an unset qty is read as unlimited only
+  // because the portal always sends one and the field defaults to 100.
+  const max = Number(promo.qty);
+  const used = Number(promo.used_count || 0);
+  if (Number.isFinite(max) && max > 0 && used >= max) return { reason: 'USE_EXCEED' };
+
+  return { ok: true };
+}
+
+// The wire shape the kiosk already knows, byte for byte: PromocodeCheckResponse.Body.
+function promoBody(promo, verdict) {
+  if (!verdict.ok) {
+    return { id: 0, success: false, type: null, amount: 0, reason: verdict.reason };
+  }
+  return {
+    id: promo.id,
+    success: true,
+    type: promo.discount_type,
+    amount: Number(promo.amount) || 0,
+    reason: '',
+  };
+}
+
+async function findPromoByCode(strapi, code) {
+  // Codes are stored uppercase (promo-code lifecycle) because the kiosk uppercases
+  // whatever the customer types before it asks. Uppercase here too so a code written
+  // straight into the DB by hand still resolves.
+  const wanted = String(code || '').trim().toUpperCase();
+  if (!wanted) return null;
+  const hits = await strapi.entityService.findMany('api::promo-code.promo-code', {
+    fields: PROMO_FIELDS,
+    populate: { client: { fields: ['id'] }, machine: { fields: ['id'] } },
+    filters: { code: wanted },
+    limit: 2,
+  });
+  // `code` is unique in the schema; more than one hit means the constraint was
+  // bypassed and there is no safe way to pick, so nothing matches.
+  return hits && hits.length === 1 ? hits[0] : null;
 }
 
 module.exports = createCoreController('api::machine.machine', ({ strapi }) => ({
@@ -241,31 +449,15 @@ module.exports = createCoreController('api::machine.machine', ({ strapi }) => ({
     // unauthenticated caller cannot probe which serials exist.
     if (!bearer(ctx)) return ctx.unauthorized('missing bearer token');
 
-    // --- resolve machine by serial: EXACT match first, digits-only fallback.
-    // (A digits-only hit can collide with a stale duplicate record, e.g.
-    // "MS-25081725" vs old record "25081725" — exact must always win.) ---
+    // --- resolve machine by serial; see findMachineBySerial for the tier order ---
     const serial = ctx.params.serial;
-    const digits = String(serial).replace(/\D/g, '');
-    const mPopulate = {
-      preset: { fields: ['id', 'isActive'] },
-      machine_type: { fields: ['id', 'name'] },
-    };
-    const mFields = ['id', 'secret'];
-    let machines = await strapi.entityService.findMany('api::machine.machine', {
-      filters: { serial_number: serial },
-      fields: mFields,
-      populate: mPopulate,
-      limit: 1,
+    const machine = await findMachineBySerial(strapi, serial, {
+      fields: ['id', 'secret'],
+      populate: {
+        preset: { fields: ['id', 'isActive'] },
+        machine_type: { fields: ['id', 'name'] },
+      },
     });
-    if (!(machines && machines.length) && digits && digits !== serial) {
-      machines = await strapi.entityService.findMany('api::machine.machine', {
-        filters: { serial_number: digits },
-        fields: mFields,
-        populate: mPopulate,
-        limit: 1,
-      });
-    }
-    const machine = machines && machines[0];
     if (!machine) return ctx.notFound(`no machine for serial ${serial}`);
     if (!authorized(ctx, machine)) return ctx.unauthorized('bad catalog token');
 
@@ -389,17 +581,13 @@ module.exports = createCoreController('api::machine.machine', ({ strapi }) => ({
     if (!bearer(ctx)) return ctx.unauthorized('missing bearer token');
 
     const serial = ctx.params.serial;
-    const digits = String(serial).replace(/\D/g, '');
-    const machines = await strapi.entityService.findMany('api::machine.machine', {
-      filters: { $or: [{ serial_number: serial }, ...(digits ? [{ serial_number: digits }] : [])] },
+    const machine = await findMachineBySerial(strapi, serial, {
       fields: ['id', 'secret'],
       populate: {
         preset: { fields: ['id', 'isActive'] },
         machine_type: { fields: ['id', 'name'] },
       },
-      limit: 1,
     });
-    const machine = machines && machines[0];
     if (!machine) return ctx.notFound(`no machine for serial ${serial}`);
     if (!authorized(ctx, machine)) return ctx.unauthorized('bad catalog token');
 
@@ -600,31 +788,193 @@ module.exports = createCoreController('api::machine.machine', ({ strapi }) => ({
    * working kiosk's language because a Strapi field is empty is worse than doing
    * nothing at all.
    */
+  /**
+   * GET /api/machines/:serial/localization
+   *
+   * The interface texts this kiosk should render, for its own language only.
+   *
+   * The kiosk does NOT rewrite its CSVs with this. It keeps the shipped
+   * Localization/*.csv as the base and overlays these values onto
+   * LocalizationManager.Dictionary[<language name>] after every read. That is
+   * why the payload is a flat key -> value map and carries no other language:
+   * anything we do not send (Taste.*, Cup.*, Component.*, every other column)
+   * simply keeps whatever the CSVs already say.
+   *
+   * Resolution, in order:
+   *   1. machine.translation_set                       - the client's own pack
+   *   2. the root pack of machine.language             - the generic defaults
+   *   3. body:null                                     - machine keeps its CSVs
+   *
+   * A client pack stores ONLY the keys it overrode, so its `based_on` root is
+   * merged underneath it. That way fixing a typo in a root value still reaches
+   * every client that never touched that key.
+   */
+  async localization(ctx) {
+    if (!bearer(ctx)) return ctx.unauthorized('missing bearer token');
+
+    const serial = ctx.params.serial;
+    const machine = await findMachineBySerial(strapi, serial, {
+      fields: ['id', 'secret'],
+      populate: {
+        language: { fields: ['id', 'code', 'name', 'app_name', 'isActive'] },
+        translation_set: {
+          fields: ['id', 'name', 'is_root', 'isActive'],
+          populate: {
+            language: { fields: ['id', 'code', 'name', 'app_name', 'isActive'] },
+            based_on: { fields: ['id', 'name', 'isActive'] },
+          },
+        },
+      },
+    });
+    if (!machine) return ctx.notFound(`no machine for serial ${serial}`);
+    if (!authorized(ctx, machine)) return ctx.unauthorized('bad catalog token');
+
+    const empty = { type: 'machineLocalizationExport', body: null };
+
+    let set = machine.translation_set;
+    if (set && set.isActive === false) set = null;
+
+    let lang = (set && set.language) || machine.language;
+    if (!lang || lang.isActive === false) return sendLocalization(ctx, empty);
+
+    if (!set) {
+      const roots = await strapi.entityService.findMany('api::translation-set.translation-set', {
+        filters: { is_root: true, isActive: true, language: { id: lang.id } },
+        fields: ['id', 'name', 'is_root'],
+        limit: 1,
+      });
+      set = roots && roots[0];
+    }
+    if (!set) return sendLocalization(ctx, empty);
+
+    // Root underneath, client overrides on top. `based_on` is what the clone
+    // declared; a clone that never declared one still inherits the root of its
+    // own language, which is what the portal's "load root values" button means.
+    const chain = [];
+    if (!set.is_root) {
+      const rootId = set.based_on && set.based_on.id;
+      if (rootId) {
+        chain.push(rootId);
+      } else {
+        const roots = await strapi.entityService.findMany('api::translation-set.translation-set', {
+          filters: { is_root: true, isActive: true, language: { id: lang.id } },
+          fields: ['id'],
+          limit: 1,
+        });
+        if (roots && roots[0]) chain.push(roots[0].id);
+      }
+    }
+    chain.push(set.id);
+
+    const values = {};
+    for (const setId of chain) {
+      const entries = await strapi.entityService.findMany('api::translation-entry.translation-entry', {
+        filters: { translation_set: { id: setId } },
+        fields: ['id', 'value'],
+        populate: { translation: { fields: ['id', 'key', 'isActive'] } },
+        limit: -1,
+      });
+      for (const e of entries) {
+        const t = e.translation;
+        if (!t || !t.key || t.isActive === false) continue;
+        if (e.value == null) continue;
+        values[t.key] = e.value;
+      }
+    }
+
+    return sendLocalization(ctx, {
+      type: 'machineLocalizationExport',
+      body: {
+        set: { id: set.id, name: set.name, is_root: !!set.is_root },
+        // `name` is the CSV COLUMN HEADER the kiosk indexes its dictionary by,
+        // not an ISO name - the shipped French column is headed "Français".
+        language: { name: lang.app_name || lang.name, abbreviation: lang.code },
+        count: Object.keys(values).length,
+        values,
+      },
+    });
+  },
+
   async settings(ctx) {
     if (!bearer(ctx)) return ctx.unauthorized('missing bearer token');
 
     const serial = ctx.params.serial;
-    const digits = String(serial).replace(/\D/g, '');
-    const machines = await strapi.entityService.findMany('api::machine.machine', {
-      filters: { $or: [{ serial_number: serial }, ...(digits ? [{ serial_number: digits }] : [])] },
-      fields: ['id', 'secret'],
-      populate: { language: { fields: ['id', 'code', 'name', 'app_name', 'isActive'] } },
-      limit: 1,
+    const machine = await findMachineBySerial(strapi, serial, {
+      fields: [
+        'id', 'secret',
+        'free_mode', 'free_mode_minutes', 'free_mode_started_at', 'free_mode_rev', 'free_mode_source',
+      ],
+      populate: {
+        language: { fields: ['id', 'code', 'name', 'app_name', 'isActive'] },
+        currency: {
+          fields: [
+            'id', 'code', 'name', 'symbol', 'symbol_position', 'decimal_digits',
+            'thousands_separator', 'decimal_separator', 'isActive',
+          ],
+        },
+      },
     });
-    const machine = machines && machines[0];
     if (!machine) return ctx.notFound(`no machine for serial ${serial}`);
     if (!authorized(ctx, machine)) return ctx.unauthorized('bad catalog token');
 
+    const body = {};
+
     const lang = machine.language;
     const usable = lang && lang.isActive !== false && lang.code && (lang.app_name || lang.name);
-    const payload = {
-      type: 'machineSettingsExport',
-      body: usable
-        ? { mainLanguage: { name: lang.app_name || lang.name, abbreviation: lang.code } }
-        : null,
+    if (usable) {
+      // `name` is the COLUMN HEADER in Localization/*.csv, not an ISO name: the shipped
+      // French column is headed "Français". app_name carries that when it differs.
+      body.mainLanguage = { name: lang.app_name || lang.name, abbreviation: lang.code };
+    }
+
+    // Currency. The kiosk has no currency selector any more (it was ServiceMenu ->
+    // Payment Devices -> Currency), so this payload is the only thing that sets it.
+    //
+    // `code` goes down lower-cased because that is the token the kiosk builds its
+    // localisation keys from: CurrencyNew.<code>, Currency.<code>, CurrencyText.<code>
+    // and Formatted.currency_format_<code>. Half of those keys are missing from the
+    // shipped CSVs for half of our currencies (no CurrencyNew.gbp, nothing at all for
+    // AUD/TRY/ARS), which is why symbol/position/digits travel with it: the patch
+    // injects the four keys into LocalizationManager instead of trusting the CSVs.
+    const cur = machine.currency;
+    if (cur && cur.isActive !== false && cur.code) {
+      const curDigits = Number.isFinite(cur.decimal_digits) ? cur.decimal_digits : 2;
+      body.currency = {
+        code: String(cur.code).toLowerCase(),
+        name: cur.name || cur.code,
+        symbol: cur.symbol || cur.code,
+        symbolPosition: cur.symbol_position === 'after' ? 'after' : 'before',
+        decimalDigits: curDigits,
+        thousandsSeparator: cur.thousands_separator == null ? ',' : cur.thousands_separator,
+        decimalSeparator: cur.decimal_separator == null ? '.' : cur.decimal_separator,
+      };
+    }
+
+    // Free mode always travels, on or off: the kiosk has to be able to learn that a
+    // window was cancelled, and "no freeMode key" is indistinguishable from "old
+    // Strapi" on the kiosk side.
+    const fm = freeModeState(machine);
+    body.freeMode = {
+      enabled: fm.enabled,
+      minutes: fm.minutes,
+      remainingSeconds: fm.remainingSeconds,
+      startedAt: fm.startedAt,
+      rev: fm.rev,
+      source: fm.source,
     };
 
-    const etag = '"' + crypto.createHash('md5').update(JSON.stringify(payload)).digest('hex') + '"';
+    const payload = {
+      type: 'machineSettingsExport',
+      body: Object.keys(body).length ? body : null,
+    };
+
+    // remainingSeconds is left OUT of the ETag on purpose: it is recomputed from
+    // the server clock on every request, so hashing it would break 304 for the
+    // language/currency payload the kiosk polls every five minutes. Nothing is
+    // lost — it is derived from startedAt + minutes, both of which are hashed.
+    const etagPayload = JSON.parse(JSON.stringify(payload));
+    if (etagPayload.body && etagPayload.body.freeMode) delete etagPayload.body.freeMode.remainingSeconds;
+    const etag = '"' + crypto.createHash('md5').update(JSON.stringify(etagPayload)).digest('hex') + '"';
     ctx.set('ETag', etag);
     if (ctx.request.header['if-none-match'] === etag) {
       ctx.status = 304;
@@ -880,5 +1230,230 @@ module.exports = createCoreController('api::machine.machine', ({ strapi }) => ({
       out.reason = 'no preset cell could be applied';
     }
     return out;
+  },
+
+  // ===========================================================================
+  // CELL STATE — the only three values a machine may write back.
+  //
+  // on/off, price and remaining powder are physical facts a technician standing in
+  // front of the machine knows better than the portal does, and they have to be
+  // settable with the network down. Everything else about a cell (product, taste,
+  // cup, recipe, media) stays strictly Strapi -> machine.
+  //
+  // Conflict rule, deliberately clock-free: every write to one of the three bumps
+  // `rev` (see the machine-cell lifecycle). The machine sends the rev it last
+  // synced as `base_rev`; if the stored rev has moved on, the portal edit is by
+  // definition the newer one and the machine's write is REJECTED — the response
+  // carries the authoritative values so the machine adopts them on the spot.
+  // Machine clocks on this fleet drift by hours, so comparing timestamps would
+  // decide these conflicts by coin flip.
+  // ===========================================================================
+
+  async getCellState(ctx) {
+    if (!bearer(ctx)) return ctx.unauthorized('missing bearer token');
+    const { machine, error } = await resolveMachineBySerial(strapi, ctx);
+    if (error) return error;
+    return { serial: ctx.params.serial, cells: await cellState(strapi, machine.id) };
+  },
+
+  async putCellState(ctx) {
+    if (!bearer(ctx)) return ctx.unauthorized('missing bearer token');
+    const { machine, error } = await resolveMachineBySerial(strapi, ctx);
+    if (error) return error;
+
+    const body = ctx.request.body || {};
+    const incoming = Array.isArray(body.cells) ? body.cells : null;
+    if (!incoming) return ctx.badRequest('body must be { cells: [...] }');
+
+    const rows = await strapi.entityService.findMany('api::machine-cell.machine-cell', {
+      filters: { machine: { id: machine.id } },
+      fields: ['id', 'position', 'isActive', 'price', 'amount_kg', 'rev'],
+      limit: 100,
+    });
+    const byPosition = new Map(rows.map((r) => [Number(r.position), r]));
+
+    const results = [];
+    for (const c of incoming) {
+      const position = Number(c.position);
+      const row = byPosition.get(position);
+      if (!row) {
+        results.push({ position, accepted: false, reason: 'no_cell_at_position' });
+        continue;
+      }
+      // A missing base_rev means the machine has never synced this cell. Treat it as
+      // rev 0 rather than as a free pass: a fresh machine must not be able to wipe a
+      // price the portal set while it was offline.
+      const baseRev = Number(c.base_rev ?? 0);
+      if (baseRev !== Number(row.rev || 0)) {
+        results.push({
+          position,
+          accepted: false,
+          reason: 'stale_rev',
+          detail: `machine sent base_rev ${baseRev}, cell is at rev ${row.rev || 0}`,
+        });
+        continue;
+      }
+
+      const data = {};
+      if (typeof c.isActive === 'boolean' && c.isActive !== Boolean(row.isActive)) {
+        data.isActive = c.isActive;
+      }
+      if (c.price !== undefined && c.price !== null) {
+        const price = Number(c.price);
+        if (!isFinite(price) || price < 0 || price > 1000) {
+          results.push({ position, accepted: false, reason: 'bad_price', detail: String(c.price) });
+          continue;
+        }
+        if (Math.abs(price - Number(row.price ?? -1)) > 1e-9) data.price = price;
+      }
+      if (c.amount_kg !== undefined && c.amount_kg !== null) {
+        const kg = Number(c.amount_kg);
+        // The machine stores remains as an int and uses int.MaxValue for "not
+        // counted"; that sentinel divided by 1000 must never land in the portal as
+        // a two-million-kilogram container.
+        if (!isFinite(kg) || kg < 0 || kg > 100) {
+          results.push({ position, accepted: false, reason: 'bad_amount', detail: String(c.amount_kg) });
+          continue;
+        }
+        if (Math.abs(kg - Number(row.amount_kg ?? -1)) > 1e-9) data.amount_kg = kg;
+      }
+
+      if (!Object.keys(data).length) {
+        results.push({ position, accepted: true, reason: 'unchanged' });
+        continue;
+      }
+
+      data.local_source = 'machine';
+      data.local_synced_at = new Date().toISOString();
+      await strapi.entityService.update('api::machine-cell.machine-cell', row.id, { data });
+      results.push({ position, accepted: true, changed: Object.keys(data).filter((k) => k !== 'local_source' && k !== 'local_synced_at') });
+    }
+
+    // Always answer with the full authoritative state, accepted or not: one round
+    // trip has to be enough for the machine to end up in sync either way.
+    ctx.set('X-Cell-State-Rejected', String(results.filter((r) => !r.accepted).length));
+    return { serial: ctx.params.serial, results, cells: await cellState(strapi, machine.id) };
+  },
+
+  // --- FREE MODE -----------------------------------------------------------
+
+  // GET /api/machines/:serial/free-mode — machine-facing, same bearer as /settings.
+  async getFreeMode(ctx) {
+    if (!bearer(ctx)) return ctx.unauthorized('missing bearer token');
+    const { machine, error } = await resolveMachineBySerial(strapi, ctx, { fields: FREE_MODE_FIELDS });
+    if (error) return error;
+    return { serial: ctx.params.serial, freeMode: freeModeState(machine) };
+  },
+
+  // POST /api/machines/:serial/free-mode — the KIOSK writes back: the service-menu
+  // toggle was used, or its own countdown ran out. base_rev is required here.
+  async putFreeMode(ctx) {
+    if (!bearer(ctx)) return ctx.unauthorized('missing bearer token');
+    const { machine, error } = await resolveMachineBySerial(strapi, ctx, { fields: FREE_MODE_FIELDS });
+    if (error) return error;
+
+    const parsed = parseFreeModeInput(ctx.request.body);
+    if (parsed.error) return ctx.badRequest(parsed.error);
+
+    const result = await applyFreeMode(strapi, machine, {
+      enabled: parsed.enabled,
+      minutes: parsed.minutes,
+      source: 'machine',
+      baseRev: ctx.request.body.base_rev ?? 0,
+    });
+    if (!result.accepted) ctx.set('X-Free-Mode-Rejected', result.reason);
+    return { serial: ctx.params.serial, ...result };
+  },
+
+  // PUT /api/machines/:id/free-mode — the PORTAL writes: authenticated user, no
+  // base_rev (a human is looking at the current state on screen).
+  async setFreeMode(ctx) {
+    const id = Number(ctx.params.id);
+    if (!Number.isInteger(id) || id <= 0) return ctx.badRequest('bad machine id');
+
+    const parsed = parseFreeModeInput(ctx.request.body);
+    if (parsed.error) return ctx.badRequest(parsed.error);
+
+    const machine = await strapi.entityService.findOne('api::machine.machine', id, {
+      fields: FREE_MODE_FIELDS,
+    });
+    if (!machine) return ctx.notFound(`no machine ${id}`);
+
+    const result = await applyFreeMode(strapi, machine, {
+      enabled: parsed.enabled,
+      minutes: parsed.minutes,
+      source: 'portal',
+      baseRev: ctx.request.body.base_rev,
+    });
+    return { id, ...result };
+  },
+
+  // --- PROMO CODES ---------------------------------------------------------
+
+  // GET /api/machines/:serial/promo/:code — machine-facing, same bearer as /settings.
+  // Read-only: checking a code must never consume it, the customer may still walk away.
+  async checkPromo(ctx) {
+    if (!bearer(ctx)) return ctx.unauthorized('missing bearer token');
+    const { machine, error } = await resolveMachineBySerial(strapi, ctx, {
+      fields: ['id', 'secret', 'serial_number'],
+      populate: { client: { fields: ['id'] } },
+    });
+    if (error) return error;
+
+    const promo = await findPromoByCode(strapi, ctx.params.code);
+    const verdict = promoVerdict(promo, machine, Date.now());
+    if (!verdict.ok) ctx.set('X-Promo-Reason', verdict.reason);
+    return { type: 'promoCodeCheckRequestExport', body: promoBody(promo, verdict) };
+  },
+
+  // POST /api/machines/:serial/promo-redeem {id, uuid} — the drink is being poured.
+  //
+  // Idempotent on uuid: the kiosk sends the sale uuid it generated, and replaying it
+  // returns the same counters instead of spending the code again. The re-check is not
+  // ceremony — minutes can pass between the customer entering the code and the machine
+  // committing to pour, and the last use may have gone to another machine meanwhile.
+  async redeemPromo(ctx) {
+    if (!bearer(ctx)) return ctx.unauthorized('missing bearer token');
+    const { machine, error } = await resolveMachineBySerial(strapi, ctx, {
+      fields: ['id', 'secret', 'serial_number'],
+      populate: { client: { fields: ['id'] } },
+    });
+    if (error) return error;
+
+    const body = ctx.request.body || {};
+    const id = Number(body.id);
+    const uuid = String(body.uuid || '').trim();
+    if (!Number.isInteger(id) || id <= 0) return ctx.badRequest('id must be a promo-code id');
+    if (!uuid) return ctx.badRequest('uuid is required (the sale uuid)');
+
+    const promo = await strapi.entityService.findOne('api::promo-code.promo-code', id, {
+      fields: PROMO_FIELDS,
+      populate: { client: { fields: ['id'] }, machine: { fields: ['id'] } },
+    });
+    const verdict = promoVerdict(promo, machine, Date.now());
+    if (!verdict.ok) {
+      ctx.set('X-Promo-Reason', verdict.reason);
+      return { accepted: false, reason: verdict.reason };
+    }
+
+    const log = Array.isArray(promo.redemptions) ? promo.redemptions : [];
+    const already = log.find((r) => r && r.uuid === uuid);
+    if (already) {
+      return { accepted: true, duplicate: true, used_count: Number(promo.used_count || 0), qty: promo.qty };
+    }
+
+    const entry = { uuid, serial: machine.serial_number, at: new Date().toISOString() };
+    const used = Number(promo.used_count || 0) + 1;
+    const max = Number(promo.qty);
+    await strapi.entityService.update('api::promo-code.promo-code', promo.id, {
+      data: {
+        used_count: used,
+        redemptions: log.concat([entry]),
+        // A code that has just run out stops being offered anywhere else, and the
+        // portal shows why without anybody having to compare two numbers.
+        ...(Number.isFinite(max) && max > 0 && used >= max ? { status: 'expired' } : {}),
+      },
+    });
+    return { accepted: true, used_count: used, qty: promo.qty };
   },
 }));
