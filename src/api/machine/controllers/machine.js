@@ -60,6 +60,16 @@ const stem = (f) => String(f || '').replace(/\.[^.]+$/, '');
 const slug = (n) => String(n || '').toLowerCase().trim().replace(/\s+/g, '-').replace(/[^a-z0-9_-]/g, '');
 const media = (rel) => (rel && rel.data ? rel.data.attributes || rel.data : rel) || null;
 
+// Upload URLs are stored relative ("/uploads/x.png") by the local provider. A kiosk has
+// no idea what host that is, so anything handed to a machine gets the public base
+// (config server.url / PUBLIC_URL) glued on.
+const mediaUrl = (u) => {
+  if (!u) return null;
+  if (/^https?:\/\//i.test(u)) return u;
+  const base = String(strapi.config.get('server.url') || '').replace(/\/+$/, '');
+  return base + (u.startsWith('/') ? u : '/' + u);
+};
+
 // Machine cup folder key, shipped as planogram sportPit.name and catalog cup name:
 // explicit media_key wins, else the cup's own image stem minus a leading "cup-", else
 // the splash frame prefix, else the name slug. MUST stay identical to cup_key() in
@@ -321,13 +331,262 @@ async function applyFreeMode(strapi, machine, { enabled, minutes, source, baseRe
   return { accepted: true, state: freeModeState(updated) };
 }
 
+// ===========================================================================
+// WATER AND CUPS — the inventory the portal sets and the machine consumes.
+//
+// PATCH 41. `water_amount_liters`, `water_type` and `cups_amount` existed on the
+// machine and were written by the portal's inventory dialog, but nothing ever carried
+// them to a kiosk: /cell-state moved only the three per-cell values and /planogram sent
+// a hardcoded `cellWaters: []`. So a technician set the bottle to 12 L, the portal
+// showed 12 L, and the machine went on believing whatever its own counter said.
+//
+// They now ride the same channel as powder, with the same clock-free conflict rule:
+// each side sends the rev it last synced as `base_rev`, and whoever writes last leaves
+// a higher rev behind (the bump lives in the machine lifecycle).
+//
+// LITRES on the wire, millilitres inside the kiosk. The portal talks to a human filling
+// a bottle; RemainsData.WaterBottle counts ml as an int. The conversion belongs here so
+// only one side has to know about it.
+//
+// Mains water is NOT a level. A machine plumbed to the mains reports int.MaxValue for
+// its bottle and there is nothing to fill, so `liters` goes out as null and the kiosk
+// leaves its counter alone — sending 0 would read as "empty" and stop sales.
+const MAINS = 'mains';
+
+function inventoryState(machine) {
+  const type = machine.water_type === MAINS ? MAINS : 'bottle';
+  const liters = machine.water_amount_liters === null || machine.water_amount_liters === undefined
+    ? null
+    : Number(machine.water_amount_liters);
+  const cups = machine.cups_amount === null || machine.cups_amount === undefined
+    ? null
+    : Number(machine.cups_amount);
+  return {
+    water: {
+      type,
+      liters: type === MAINS ? null : liters,
+      ml: type === MAINS || liters === null ? null : Math.round(liters * 1000),
+      rev: Number(machine.water_rev || 0),
+    },
+    cups: {
+      amount: cups,
+      rev: Number(machine.cups_rev || 0),
+    },
+  };
+}
+
+const INVENTORY_FIELDS = [
+  'id', 'secret', 'serial_number',
+  'water_type', 'water_amount_liters', 'water_rev', 'cups_amount', 'cups_rev',
+];
+
+// A machine write, judged by the same rule the cells use. Returns a result row rather
+// than throwing so one rejected value never costs the caller the rest of the sync.
+async function applyMachineInventory(strapi, machine, body) {
+  const out = {};
+
+  if (body.water && typeof body.water === 'object') {
+    const baseRev = Number(body.water.base_rev ?? 0);
+    const stored = Number(machine.water_rev || 0);
+    if (baseRev !== stored) {
+      out.water = { accepted: false, reason: 'stale_rev', detail: `machine sent base_rev ${baseRev}, water is at rev ${stored}` };
+    } else if (machine.water_type === MAINS) {
+      out.water = { accepted: false, reason: 'mains_has_no_level' };
+    } else {
+      // ml in, litres stored: the kiosk counts millilitres and the portal shows litres.
+      const ml = Number(body.water.ml);
+      if (!isFinite(ml) || ml < 0 || ml > 100000) {
+        out.water = { accepted: false, reason: 'bad_amount', detail: String(body.water.ml) };
+      } else {
+        const liters = Number((ml / 1000).toFixed(2));
+        if (Math.abs(liters - Number(machine.water_amount_liters ?? -1)) > 1e-9) {
+          await strapi.entityService.update('api::machine.machine', machine.id, {
+            data: { water_amount_liters: liters, water_rev: stored + 1 },
+          });
+          out.water = { accepted: true, liters, rev: stored + 1 };
+        } else {
+          out.water = { accepted: true, reason: 'unchanged', rev: stored };
+        }
+      }
+    }
+  }
+
+  if (body.cups && typeof body.cups === 'object') {
+    const baseRev = Number(body.cups.base_rev ?? 0);
+    const stored = Number(machine.cups_rev || 0);
+    if (baseRev !== stored) {
+      out.cups = { accepted: false, reason: 'stale_rev', detail: `machine sent base_rev ${baseRev}, cups are at rev ${stored}` };
+    } else {
+      const amount = Number(body.cups.amount);
+      if (!Number.isInteger(amount) || amount < 0 || amount > 10000) {
+        out.cups = { accepted: false, reason: 'bad_amount', detail: String(body.cups.amount) };
+      } else if (amount !== Number(machine.cups_amount ?? -1)) {
+        await strapi.entityService.update('api::machine.machine', machine.id, {
+          data: { cups_amount: amount, cups_rev: stored + 1 },
+        });
+        out.cups = { accepted: true, amount, rev: stored + 1 };
+      } else {
+        out.cups = { accepted: true, reason: 'unchanged', rev: stored };
+      }
+    }
+  }
+
+  return out;
+}
+
+// ===========================================================================
+// DOSAGE SYNC — the recipe a technician can change standing at the machine.
+//
+// The kiosk's "Prices & Dosages" screen and its Tune modal set both pour volumes,
+// both prices and the water / powder / conversion-factor recipe. Those values live
+// on product.dosage, NOT on the cell, so they cannot ride machine-cell.rev: a
+// portal edit to a recipe never touches the cell row and would never bump it, and
+// a counter that cannot see the other side's writes decides nothing.
+//
+// So the rule here is compare-and-swap on the values themselves. The machine sends
+// the recipe it last saw as `base`; the write is accepted only while the stored one
+// still matches. Same convergence a rev gives, no column to keep in step, and it
+// catches an edit made through the admin UI, the portal BFF or a script alike.
+//
+// A product can sit in more than one cell — 13 do today, and several of those span
+// two different machines (snow/Peacock, istanbul/ankara, 002/generic). One machine's
+// calibration must never rewrite another machine's recipe, so a shared product is
+// reported read-only and its writes are refused.
+// ===========================================================================
+
+const DOSAGE_MAP = {
+  full_volume: 'full_drink_volume',
+  full_price: 'full_drink_price',
+  small_volume: 'small_drink_volume',
+  small_price: 'small_drink_price',
+  water: 'water',
+  product_g: 'product',
+  conversion_factor: 'conversion_factor',
+};
+
+// Only the small-drink pair may be null, and that pair IS the small-drink switch:
+// both null means the container sells one size. Everything else is a required part
+// of a pourable recipe.
+const DOSAGE_NULLABLE = new Set(['small_volume', 'small_price']);
+
+// Bounds a real recipe stays inside. They are here to stop a garbled push from making
+// a cell unsellable: pricesFor() drops any volume under 50 ml, and a zero conversion
+// factor divides the dispenser time by zero.
+const DOSAGE_RANGE = {
+  full_volume: [50, 2000],
+  small_volume: [50, 2000],
+  full_price: [0, 1000],
+  small_price: [0, 1000],
+  water: [0, 5000],
+  product_g: [0, 500],
+  conversion_factor: [0.1, 100],
+};
+
+// Volumes, water and powder are whole units on both sides; float noise below half a
+// unit is not an edit and must not read as a conflict.
+const DOSAGE_EPSILON = {
+  full_volume: 0.5,
+  small_volume: 0.5,
+  water: 0.5,
+  product_g: 0.05,
+  full_price: 0.005,
+  small_price: 0.005,
+  conversion_factor: 0.005,
+};
+
+const dnum = (x) => (x === null || x === undefined || x === '' ? null : Number(x));
+
+const dosageSame = (a, b, key) => {
+  if (a === null || a === undefined || b === null || b === undefined) {
+    return (a === undefined ? null : a) === (b === undefined ? null : b);
+  }
+  return Math.abs(Number(a) - Number(b)) <= DOSAGE_EPSILON[key];
+};
+
+function dosageView(product, writable) {
+  const d = (product && product.dosage) || null;
+  if (!d) return null;
+  const out = { writable: Boolean(writable) };
+  for (const key of Object.keys(DOSAGE_MAP)) out[key] = dnum(d[DOSAGE_MAP[key]]);
+  return out;
+}
+
+// How many cells in the whole fleet point at each product — the sharing test.
+async function productCellCounts(strapi, productIds) {
+  const counts = new Map();
+  for (const id of new Set(productIds.filter(Boolean))) {
+    counts.set(
+      id,
+      await strapi.db.query('api::machine-cell.machine-cell').count({ where: { product: { id } } }),
+    );
+  }
+  return counts;
+}
+
+async function applyCellDosage(strapi, cell, incoming) {
+  const product = cell.product;
+  if (!product) return { accepted: false, reason: 'no_product' };
+  const stored = product.dosage || null;
+  if (!stored) return { accepted: false, reason: 'no_recipe' };
+
+  const used = await strapi.db.query('api::machine-cell.machine-cell').count({
+    where: { product: { id: product.id } },
+  });
+  if (used > 1) {
+    return { accepted: false, reason: 'product_shared', detail: `product ${product.id} sits in ${used} cells` };
+  }
+
+  // Compare-and-swap: everything the machine says it was looking at must still be there.
+  const base = incoming.base && typeof incoming.base === 'object' ? incoming.base : {};
+  for (const key of Object.keys(DOSAGE_MAP)) {
+    if (!Object.prototype.hasOwnProperty.call(base, key)) continue;
+    if (!dosageSame(dnum(base[key]), dnum(stored[DOSAGE_MAP[key]]), key)) {
+      return {
+        accepted: false,
+        reason: 'stale_recipe',
+        detail: `${key}: machine saw ${base[key]}, stored ${stored[DOSAGE_MAP[key]]}`,
+      };
+    }
+  }
+
+  // A component is written whole, so the merge starts from what is stored.
+  const merged = {};
+  for (const key of Object.keys(DOSAGE_MAP)) merged[DOSAGE_MAP[key]] = dnum(stored[DOSAGE_MAP[key]]);
+
+  const changed = [];
+  for (const key of Object.keys(DOSAGE_MAP)) {
+    if (!Object.prototype.hasOwnProperty.call(incoming, key)) continue;
+    const value = dnum(incoming[key]);
+    if (value === null) {
+      if (!DOSAGE_NULLABLE.has(key)) continue;
+    } else {
+      const [lo, hi] = DOSAGE_RANGE[key];
+      if (!isFinite(value) || value < lo || value > hi) {
+        return { accepted: false, reason: 'bad_recipe', detail: `${key}=${incoming[key]} outside ${lo}..${hi}` };
+      }
+    }
+    if (!dosageSame(value, dnum(stored[DOSAGE_MAP[key]]), key)) {
+      merged[DOSAGE_MAP[key]] = value;
+      changed.push(key);
+    }
+  }
+  if (!changed.length) return { accepted: true, reason: 'unchanged' };
+
+  await strapi.entityService.update('api::product.product', product.id, { data: { dosage: merged } });
+  return { accepted: true, changed };
+}
+
+const CELL_STATE_POPULATE = { product: { fields: ['id', 'name'], populate: { dosage: true } } };
+
 async function cellState(strapi, machineId) {
   const rows = await strapi.entityService.findMany('api::machine-cell.machine-cell', {
     filters: { machine: { id: machineId } },
     fields: ['position', 'isActive', 'price', 'amount_kg', 'rev', 'local_source', 'local_synced_at'],
+    populate: CELL_STATE_POPULATE,
     sort: { position: 'asc' },
     limit: 100,
   });
+  const counts = await productCellCounts(strapi, rows.map((r) => r.product && r.product.id));
   return rows.map((r) => ({
     position: Number(r.position),
     isActive: r.isActive !== false,
@@ -336,6 +595,7 @@ async function cellState(strapi, machineId) {
     rev: Number(r.rev || 0),
     local_source: r.local_source || 'portal',
     local_synced_at: r.local_synced_at || null,
+    dosage: dosageView(r.product, r.product ? counts.get(r.product.id) === 1 : false),
   }));
 }
 
@@ -425,7 +685,7 @@ function promoBody(promo, verdict) {
   };
 }
 
-async function findPromoByCode(strapi, code) {
+async function findPromoByCode(strapi, code, machine) {
   // Codes are stored uppercase (promo-code lifecycle) because the kiosk uppercases
   // whatever the customer types before it asks. Uppercase here too so a code written
   // straight into the DB by hand still resolves.
@@ -435,11 +695,20 @@ async function findPromoByCode(strapi, code) {
     fields: PROMO_FIELDS,
     populate: { client: { fields: ['id'] }, machine: { fields: ['id'] } },
     filters: { code: wanted },
-    limit: 2,
   });
-  // `code` is unique in the schema; more than one hit means the constraint was
-  // bypassed and there is no safe way to pick, so nothing matches.
-  return hits && hits.length === 1 ? hits[0] : null;
+
+  // Codes may be reused by different clients. Resolve them in the requesting
+  // machine's scope, preferring an exact machine binding over a client-wide code.
+  const machineId = machine && machine.id;
+  const clientId = machine && machine.client && machine.client.id;
+  const exactMachine = (hits || []).filter((promo) => promo.machine && promo.machine.id === machineId);
+  if (exactMachine.length === 1) return exactMachine[0];
+  if (exactMachine.length > 1) return null;
+
+  const clientWide = (hits || []).filter((promo) => (
+    !promo.machine && promo.client && promo.client.id === clientId
+  ));
+  return clientWide.length === 1 ? clientWide[0] : null;
 }
 
 module.exports = createCoreController('api::machine.machine', ({ strapi }) => ({
@@ -912,6 +1181,7 @@ module.exports = createCoreController('api::machine.machine', ({ strapi }) => ({
             'thousands_separator', 'decimal_separator', 'isActive',
           ],
         },
+        payment_qr: { fields: ['name', 'url', 'hash', 'ext', 'mime', 'size', 'width', 'height', 'updatedAt'] },
       },
     });
     if (!machine) return ctx.notFound(`no machine for serial ${serial}`);
@@ -947,6 +1217,26 @@ module.exports = createCoreController('api::machine.machine', ({ strapi }) => ({
         decimalDigits: curDigits,
         thousandsSeparator: cur.thousands_separator == null ? ',' : cur.thousands_separator,
         decimalSeparator: cur.decimal_separator == null ? '.' : cur.decimal_separator,
+      };
+    }
+
+    // Payment QR - an image uploaded per machine (payment link, wallet, invoice QR).
+    // The kiosk shows a dialog with it only when the field is set, so the key is simply
+    // ABSENT when there is no image: no image, no dialog, no state to clear.
+    // `hash` is the upload's own content hash and changes on every re-upload; that is
+    // what the kiosk caches on, so it never re-downloads a QR it already has.
+    const qr = media(machine.payment_qr);
+    if (qr && qr.url) {
+      body.paymentQr = {
+        url: mediaUrl(qr.url),
+        name: qr.name || null,
+        hash: qr.hash || null,
+        ext: qr.ext || null,
+        mime: qr.mime || null,
+        size: qr.size || null,
+        width: qr.width || null,
+        height: qr.height || null,
+        updatedAt: qr.updatedAt || null,
       };
     }
 
@@ -1251,34 +1541,53 @@ module.exports = createCoreController('api::machine.machine', ({ strapi }) => ({
 
   async getCellState(ctx) {
     if (!bearer(ctx)) return ctx.unauthorized('missing bearer token');
-    const { machine, error } = await resolveMachineBySerial(strapi, ctx);
+    const { machine, error } = await resolveMachineBySerial(strapi, ctx, { fields: INVENTORY_FIELDS });
     if (error) return error;
-    return { serial: ctx.params.serial, cells: await cellState(strapi, machine.id) };
+    // PATCH 41. Water and cups ride the same poll as the cells: one request already on
+    // a 5-minute cycle beats a second endpoint nobody remembers to call.
+    return {
+      serial: ctx.params.serial,
+      cells: await cellState(strapi, machine.id),
+      ...inventoryState(machine),
+    };
   },
 
   async putCellState(ctx) {
     if (!bearer(ctx)) return ctx.unauthorized('missing bearer token');
-    const { machine, error } = await resolveMachineBySerial(strapi, ctx);
+    const { machine, error } = await resolveMachineBySerial(strapi, ctx, { fields: INVENTORY_FIELDS });
     if (error) return error;
 
     const body = ctx.request.body || {};
-    const incoming = Array.isArray(body.cells) ? body.cells : null;
-    if (!incoming) return ctx.badRequest('body must be { cells: [...] }');
+    const incoming = Array.isArray(body.cells) ? body.cells : [];
+    // PATCH 41. `cells` may now be absent: a machine whose only change is the water
+    // bottle or the cup stack has nothing to say about its cells.
+    if (!Array.isArray(body.cells) && !body.water && !body.cups) {
+      return ctx.badRequest('body must carry cells, water or cups');
+    }
 
     const rows = await strapi.entityService.findMany('api::machine-cell.machine-cell', {
       filters: { machine: { id: machine.id } },
       fields: ['id', 'position', 'isActive', 'price', 'amount_kg', 'rev'],
+      populate: CELL_STATE_POPULATE,
       limit: 100,
     });
     const byPosition = new Map(rows.map((r) => [Number(r.position), r]));
 
     const results = [];
+    const dosageResults = [];
     for (const c of incoming) {
       const position = Number(c.position);
       const row = byPosition.get(position);
       if (!row) {
         results.push({ position, accepted: false, reason: 'no_cell_at_position' });
         continue;
+      }
+
+      // DOSAGE SYNC. Judged before, and independently of, the rev-gated three: the recipe
+      // lives on the product and answers to its own compare-and-swap. A refused price must
+      // not cost the cell its recipe update, nor the other way round.
+      if (c.dosage && typeof c.dosage === 'object') {
+        dosageResults.push({ position, ...(await applyCellDosage(strapi, row, c.dosage)) });
       }
       // A missing base_rev means the machine has never synced this cell. Treat it as
       // rev 0 rather than as a free pass: a fresh machine must not be able to wipe a
@@ -1331,8 +1640,28 @@ module.exports = createCoreController('api::machine.machine', ({ strapi }) => ({
 
     // Always answer with the full authoritative state, accepted or not: one round
     // trip has to be enough for the machine to end up in sync either way.
-    ctx.set('X-Cell-State-Rejected', String(results.filter((r) => !r.accepted).length));
-    return { serial: ctx.params.serial, results, cells: await cellState(strapi, machine.id) };
+    // PATCH 41. Water and cups are judged after the cells and re-read afterwards, so the
+    // answer always carries the state the machine must end up holding — including the
+    // values that were just refused, which is how a stale machine converges in one trip.
+    const inventory = await applyMachineInventory(strapi, machine, body);
+    const rejected = results.filter((r) => !r.accepted).length
+      + dosageResults.filter((r) => !r.accepted).length
+      + Object.values(inventory).filter((r) => !r.accepted).length;
+    ctx.set('X-Cell-State-Rejected', String(rejected));
+    const fresh = await strapi.entityService.findOne('api::machine.machine', machine.id, {
+      fields: INVENTORY_FIELDS,
+    });
+    return {
+      serial: ctx.params.serial,
+      results,
+      // Kept out of `results` on purpose: a machine on patch 40/41 reads that array's
+      // `accepted` as the verdict on its three fields, and a recipe refusal must not
+      // read to it as a refused price.
+      dosage_results: dosageResults,
+      inventory,
+      cells: await cellState(strapi, machine.id),
+      ...inventoryState(fresh),
+    };
   },
 
   // --- FREE MODE -----------------------------------------------------------
@@ -1400,7 +1729,7 @@ module.exports = createCoreController('api::machine.machine', ({ strapi }) => ({
     });
     if (error) return error;
 
-    const promo = await findPromoByCode(strapi, ctx.params.code);
+    const promo = await findPromoByCode(strapi, ctx.params.code, machine);
     const verdict = promoVerdict(promo, machine, Date.now());
     if (!verdict.ok) ctx.set('X-Promo-Reason', verdict.reason);
     return { type: 'promoCodeCheckRequestExport', body: promoBody(promo, verdict) };
