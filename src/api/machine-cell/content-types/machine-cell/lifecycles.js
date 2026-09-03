@@ -48,7 +48,10 @@ const enforceUniqueSlot = async (event) => {
     .replace(/[^a-z0-9]+/g, " ");
   const legacyCount = model.includes("touch")
     ? 8
-    : model === "shaker s" || model.endsWith(" shaker s")
+    : model === "shaker s" ||
+        model.endsWith(" shaker s") ||
+        model === "milkshaker" ||
+        model.endsWith(" milkshaker")
       ? 4
       : null;
   const containerCount = Number.isInteger(configuredCount) && configuredCount > 0
@@ -92,7 +95,60 @@ const enforceUniqueSlot = async (event) => {
   data.slot_key = slotKey;
 };
 
+// The three values a machine is allowed to own. `rev` is bumped HERE, in one place,
+// so a portal edit and a machine push are indistinguishable to the sync protocol:
+// whoever writes last leaves a higher rev behind, and the other side notices.
+//
+// Putting the bump in the endpoint instead would miss every edit made through the
+// admin UI or the portal's BFF — which is exactly the case that must not slip past,
+// since that is the edit a machine would otherwise overwrite from its own baseline.
+// `product` joined the list when the kiosk's assortment screen learned to push a
+// reassignment back: the conflict rule is the rev, so a portal reassignment has to move it
+// too, or a machine holding an older view would silently overwrite the portal's choice.
+const OWNED = ['isActive', 'price', 'amount_kg', 'product'];
+
+const numbersDiffer = (a, b) => {
+  if (a === null || a === undefined || b === null || b === undefined) return a !== b;
+  return Math.abs(Number(a) - Number(b)) > 1e-9;
+};
+
+const bumpRevOnOwnedChange = async (event) => {
+  const data = event.params.data;
+  const id = event.params.where?.id || null;
+  if (!id || !data) return;
+
+  const touched = OWNED.filter((f) => Object.prototype.hasOwnProperty.call(data, f));
+  if (!touched.length) return;
+
+  // The product is a relation, so it has to be asked for explicitly — a plain findOne
+  // returns no relations at all, and comparing against `undefined` would read every write
+  // as a change and bump the rev even when nothing moved.
+  const existing = await strapi.db.query(UID).findOne({
+    where: { id },
+    populate: { product: true },
+  });
+  if (!existing) return;
+
+  const changed = touched.some((f) => {
+    if (f === 'isActive') return Boolean(data[f]) !== Boolean(existing[f]);
+    if (f === 'product') {
+      const before = existing.product ? existing.product.id : null;
+      const after = relationId(data[f]);
+      return String(before ?? '') !== String(after ?? '');
+    }
+    return numbersDiffer(data[f], existing[f]);
+  });
+  if (!changed) return;
+
+  data.rev = Number(existing.rev || 0) + 1;
+  // The cell-state endpoint stamps 'machine' itself; anything else is a portal edit.
+  if (!data.local_source) data.local_source = 'portal';
+};
+
 module.exports = {
   beforeCreate: enforceUniqueSlot,
-  beforeUpdate: enforceUniqueSlot,
+  beforeUpdate: async (event) => {
+    await enforceUniqueSlot(event);
+    await bumpRevOnOwnedChange(event);
+  },
 };
