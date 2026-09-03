@@ -464,10 +464,17 @@ const DOSAGE_MAP = {
   conversion_factor: 'conversion_factor',
 };
 
-// Only the small-drink pair may be null, and that pair IS the small-drink switch:
-// both null means the container sells one size. Everything else is a required part
-// of a pourable recipe.
-const DOSAGE_NULLABLE = new Set(['small_volume', 'small_price']);
+// Whether a small drink is on sale is its own fact, carried as `has_small`, and NOT
+// inferred from the pair being null.
+//
+// It was inferred at first, and that was wrong twice over: an absent pair could equally
+// mean "the operator unticked the box" or "the planogram never reached this container",
+// and relying on a serialiser to omit rather than send nulls made the outcome depend on
+// something invisible from here. An explicit tri-state settles it: true sets the pair,
+// false clears it, absent means the machine has no opinion (an older build) and the
+// stored pair is left alone. A null in any other field is still never a clear.
+const DOSAGE_MACHINE_MAY_CLEAR = new Set();
+const SMALL_FIELDS = ['small_drink_volume', 'small_drink_price'];
 
 // Bounds a real recipe stays inside. They are here to stop a garbled push from making
 // a cell unsellable: pricesFor() drops any volume under 50 ml, and a zero conversion
@@ -508,6 +515,7 @@ function dosageView(product, writable) {
   if (!d) return null;
   const out = { writable: Boolean(writable) };
   for (const key of Object.keys(DOSAGE_MAP)) out[key] = dnum(d[DOSAGE_MAP[key]]);
+  out.has_small = dnum(d.small_drink_volume) !== null && dnum(d.small_drink_price) !== null;
   return out;
 }
 
@@ -558,7 +566,7 @@ async function applyCellDosage(strapi, cell, incoming) {
     if (!Object.prototype.hasOwnProperty.call(incoming, key)) continue;
     const value = dnum(incoming[key]);
     if (value === null) {
-      if (!DOSAGE_NULLABLE.has(key)) continue;
+      if (!DOSAGE_MACHINE_MAY_CLEAR.has(key)) continue;
     } else {
       const [lo, hi] = DOSAGE_RANGE[key];
       if (!isFinite(value) || value < lo || value > hi) {
@@ -570,6 +578,24 @@ async function applyCellDosage(strapi, cell, incoming) {
       changed.push(key);
     }
   }
+  // The small-drink switch, stated rather than inferred. `false` is the one clear a
+  // machine is allowed to make, because it is the operator saying so — not a pair of
+  // missing numbers that could equally mean the planogram never arrived.
+  if (incoming.has_small === false) {
+    for (const field of SMALL_FIELDS) {
+      if (dnum(stored[field]) !== null) {
+        merged[field] = null;
+        changed.push('has_small:off');
+      }
+    }
+  } else if (incoming.has_small === true) {
+    for (const field of SMALL_FIELDS) {
+      if (dnum(merged[field]) === null) {
+        return { accepted: false, reason: 'small_drink_needs_both', detail: `${field} missing` };
+      }
+    }
+  }
+
   if (!changed.length) return { accepted: true, reason: 'unchanged' };
 
   await strapi.entityService.update('api::product.product', product.id, { data: { dosage: merged } });
@@ -577,6 +603,24 @@ async function applyCellDosage(strapi, cell, incoming) {
 }
 
 const CELL_STATE_POPULATE = { product: { fields: ['id', 'name'], populate: { dosage: true } } };
+
+// Which product sits in a cell. Until now this was portal-only: the kiosk's assortment
+// screen ("Change Drinks") could rebuild its containers locally, but the next planogram
+// pull put the portal's assignment back, so the operator's change lasted minutes.
+//
+// A machine may only move a product it can already see — one that is in ITS OWN catalog,
+// which /catalog derives from this machine's cells. That keeps a kiosk from reaching into
+// another client's library by guessing ids, and it matches exactly what the screen can
+// offer. Widen this the day /catalog starts serving the client's whole library.
+async function assignableProductIds(strapi, machineId) {
+  const rows = await strapi.entityService.findMany('api::machine-cell.machine-cell', {
+    filters: { machine: { id: machineId } },
+    fields: ['id'],
+    populate: { product: { fields: ['id'] } },
+    limit: 100,
+  });
+  return new Set((rows || []).map((r) => r.product && r.product.id).filter(Boolean));
+}
 
 async function cellState(strapi, machineId) {
   const rows = await strapi.entityService.findMany('api::machine-cell.machine-cell', {
@@ -595,6 +639,7 @@ async function cellState(strapi, machineId) {
     rev: Number(r.rev || 0),
     local_source: r.local_source || 'portal',
     local_synced_at: r.local_synced_at || null,
+    product_id: r.product ? r.product.id : null,
     dosage: dosageView(r.product, r.product ? counts.get(r.product.id) === 1 : false),
   }));
 }
@@ -787,7 +832,18 @@ module.exports = createCoreController('api::machine.machine', ({ strapi }) => ({
 
         outLine.ingredients.push({
           id: p.id,
-          name: productKey(p), // slug key: drives media lookup + DB dictionary key (telemetry convention)
+          // The product's own name, because this is what the service menu's assortment
+          // screen prints in its third column (DataBase.Taste.Name) and keys its
+          // dictionary by. It used to be the slug, so the operator picked between
+          // "chocolate-hazelnut" and "rasberry" instead of "Chocolate Hazelnut" and
+          // "Blood Raz" — neither matching what the portal shows.
+          //
+          // Safe to change, unlike the planogram's twin: media comes from `mediaKey`
+          // below (DataBase.Taste keeps the two apart and ContainerSelector passes
+          // MediaKey when it builds a Taste), and nothing on the machine uses this
+          // field as a localization key. /planogram's product.name must NOT follow —
+          // there it IS the localization key, see tasteDisplayKey().
+          name: p.name || productKey(p),
           mediaKey: productKey(p),
           hexColor: splashColor,
           dosages: dosageFields(d),
@@ -1575,6 +1631,8 @@ module.exports = createCoreController('api::machine.machine', ({ strapi }) => ({
 
     const results = [];
     const dosageResults = [];
+    // Resolved lazily: only a push that actually moves a product needs it.
+    let assignable = null;
     for (const c of incoming) {
       const position = Number(c.position);
       const row = byPosition.get(position);
@@ -1614,6 +1672,29 @@ module.exports = createCoreController('api::machine.machine', ({ strapi }) => ({
           continue;
         }
         if (Math.abs(price - Number(row.price ?? -1)) > 1e-9) data.price = price;
+      }
+      // Which product this container now holds, set from the assortment screen. Rides the
+      // same base_rev check as the other three: the lifecycle bumps rev when the portal
+      // reassigns a cell, so a machine that has not seen that edit is refused and adopts.
+      if (c.product_id !== undefined && c.product_id !== null) {
+        const wanted = Number(c.product_id);
+        if (!Number.isInteger(wanted) || wanted <= 0) {
+          results.push({ position, accepted: false, reason: 'bad_product', detail: String(c.product_id) });
+          continue;
+        }
+        if (wanted !== (row.product && row.product.id)) {
+          if (!assignable) assignable = await assignableProductIds(strapi, machine.id);
+          if (!assignable.has(wanted)) {
+            results.push({
+              position,
+              accepted: false,
+              reason: 'product_not_in_catalog',
+              detail: `product ${wanted} is not in this machine's catalog`,
+            });
+            continue;
+          }
+          data.product = wanted;
+        }
       }
       if (c.amount_kg !== undefined && c.amount_kg !== null) {
         const kg = Number(c.amount_kg);
