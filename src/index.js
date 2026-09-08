@@ -355,7 +355,8 @@ const assignLinkedUsersToPortalRole = async (strapi, portalRole) => {
     (user) =>
       user.client?.id &&
       !isProductClientRole(user.role) &&
-      !isClientRole(user.role)
+      !isClientRole(user.role) &&
+      user.role?.type !== 'support'
   );
 
   await Promise.all(
@@ -488,6 +489,7 @@ const ensureLocalMachineUser = async (strapi, role) => {
 module.exports = {
   register(/*{ strapi }*/) {},
   async bootstrap({ strapi }) {
+    await require('./utils/support-role').ensureSupportRole(strapi);
     const authenticatedRole = await strapi
       .query('plugin::users-permissions.role')
       .findOne({ where: { type: 'authenticated' } });

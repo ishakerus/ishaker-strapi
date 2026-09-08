@@ -1,0 +1,18 @@
+{
+  "kind": "collectionType",
+  "collectionName": "support_audits",
+  "info": { "singularName": "support-audit", "pluralName": "support-audits", "displayName": "Support audit" },
+  "options": { "draftAndPublish": false },
+  "attributes": {
+    "event": { "type": "enumeration", "enum": ["login", "cabinet_start", "cabinet_end", "write_attempt", "write_result"], "required": true },
+    "support_user_id": { "type": "integer", "required": true },
+    "support_username": { "type": "string" },
+    "target_user_id": { "type": "integer" },
+    "client_id": { "type": "integer" },
+    "machine_id": { "type": "integer" },
+    "session_id": { "type": "string" },
+    "path": { "type": "string" },
+    "method": { "type": "string" },
+    "status": { "type": "integer" }
+  }
+}
