@@ -59,9 +59,6 @@
     "job_title": {
       "type": "string"
     },
-    "location": {
-      "type": "string"
-    },
     "notes": {
       "type": "text"
     },

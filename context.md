@@ -268,3 +268,12 @@ docker logs --tail 50 cloudflared
   - Check the served admin JS for `backendURL:"http://localhost:1337"`.
 - `Error 1033` from Cloudflare:
   - Check tunnel process/container state and Cloudflare routing, then confirm `cloudflared` is connected and serving the expected ingress.
+
+
+## Support dashboard access (2026-09-07)
+
+- Added the Users & Permissions role `support`, reconciled by `src/utils/support-role.js` at bootstrap, and the append-only content API for `support-audit`.
+- Deployed only the new support files and the two bootstrap changes to the host source and running Strapi container. Restarted Strapi, verified public login/permissions, and saved the updated runtime as `darkshrine/ishaker-strapi:latest`.
+- Before installation, saved the running image as `darkshrine/ishaker-strapi:before-support-20260907-172716`, copied the original bootstrap file, and made a SQLite backup in the data volume. Persistent volumes and bot containers were preserved.
+- Created test support user `artur.support` (user ID 46). Existing client user `artur` (ID 14, client 5) was preserved. No test password belongs in this file or Git.
+- The custom dashboard frontend supports `ADMIN_SESSION_SECRET` (at least 32 random characters, consistent across instances). During migration, the existing `ADMIN_PASSWORD` is used only as an encryption-key fallback and is no longer accepted as a login credential. See `front/SUPPORT_ACCESS.md`.

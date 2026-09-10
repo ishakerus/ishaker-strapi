@@ -1,0 +1,55 @@
+{
+  "kind": "collectionType",
+  "collectionName": "translations",
+  "info": {
+    "singularName": "translation",
+    "pluralName": "translations",
+    "displayName": "translation",
+    "description": "One ShakerView interface key (Button.Next, Error.NoWater, ...). Interface chrome only - menus, buttons, errors, titles. Keys that name another entity (Taste., Cup., Component., ProductName.) are deliberately NOT here: those are edited on the entity itself and reach the kiosk through /catalog."
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {},
+  "attributes": {
+    "key": {
+      "type": "string",
+      "required": true,
+      "unique": true
+    },
+    "namespace": {
+      "type": "string"
+    },
+    "description": {
+      "type": "text"
+    },
+    "entries": {
+      "type": "relation",
+      "relation": "oneToMany",
+      "target": "api::translation-entry.translation-entry",
+      "mappedBy": "translation"
+    },
+    "file": {
+      "type": "enumeration",
+      "enum": [
+        "Text",
+        "Formatted",
+        "FirstLaunch",
+        "FlInstructions",
+        "QRCodeLinks"
+      ],
+      "description": "Which Localization/*.csv this key is read from on the machine. The kiosk merges our values into that file key-by-key and leaves every other row (Taste./Cup./Component.) untouched."
+    },
+    "default_value": {
+      "type": "text",
+      "description": "The shipped English string. Shown as the placeholder when a client starts translating a key that has no value yet."
+    },
+    "isActive": {
+      "type": "boolean",
+      "default": true
+    },
+    "sort_order": {
+      "type": "integer"
+    }
+  }
+}

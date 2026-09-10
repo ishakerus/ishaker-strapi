@@ -24,9 +24,15 @@
       "target": "api::language.language",
       "inversedBy": "entries"
     },
+    "translation_set": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::translation-set.translation-set",
+      "inversedBy": "entries"
+    },
     "value": {
       "type": "text",
-      "required": true
+      "required": false
     },
     "status": {
       "type": "enumeration",

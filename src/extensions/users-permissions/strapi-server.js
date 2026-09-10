@@ -19,6 +19,16 @@ module.exports = (plugin) => {
       where: { type: 'portal_client' },
     });
 
+  const isMachineServiceUser = (user) => {
+    const username = process.env.STRAPI_MACHINE_USER_USERNAME || '';
+    const email = String(process.env.STRAPI_MACHINE_USER_LOGIN || '').toLowerCase();
+    return Boolean(
+      user &&
+        ((username && user.username === username) ||
+          (email && String(user.email || '').toLowerCase() === email))
+    );
+  };
+
   const syncClientPortalAccess = async ({ clientId, email, provider }) => {
     if (!clientId || !email) return;
 
@@ -69,6 +79,14 @@ module.exports = (plugin) => {
   };
 
   plugin.controllers.auth.register = async (ctx) => {
+    // Portal registration creates and binds a Client before creating its user.
+    // Accepting a browser-supplied client id here would let anyone register
+    // directly against Strapi and take over another client's machines. Only the
+    // frontend BFF's authenticated service account may perform this bind.
+    if (!isMachineServiceUser(ctx.state.user)) {
+      return ctx.unauthorized('Portal registration must be completed through the iShaker portal.');
+    }
+
     const clientId = ctx.request.body?.client;
     const email = typeof ctx.request.body?.email === 'string' ? ctx.request.body.email : '';
 

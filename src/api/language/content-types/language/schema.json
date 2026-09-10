@@ -64,6 +64,12 @@
       "relation": "oneToMany",
       "target": "api::voice-clip.voice-clip",
       "mappedBy": "language"
+    },
+    "translation_sets": {
+      "type": "relation",
+      "relation": "oneToMany",
+      "target": "api::translation-set.translation-set",
+      "mappedBy": "language"
     }
   }
 }

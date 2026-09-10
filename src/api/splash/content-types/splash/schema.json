@@ -28,6 +28,12 @@
     },
     "color": {
       "type": "string"
+    },
+    "author": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "plugin::users-permissions.user",
+      "required": true
     }
   }
 }

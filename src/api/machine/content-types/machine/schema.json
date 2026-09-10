@@ -80,9 +80,6 @@
     "city": {
       "type": "string"
     },
-    "location": {
-      "type": "string"
-    },
     "client": {
       "type": "relation",
       "relation": "manyToOne",
@@ -172,6 +169,34 @@
     "nayax_terminal_id": {
       "type": "string"
     },
+    "water_type": {
+      "type": "enumeration",
+      "enum": [
+        "bottle",
+        "mains"
+      ],
+      "default": "bottle"
+    },
+    "water_amount_liters": {
+      "type": "decimal",
+      "default": 0,
+      "min": 0
+    },
+    "water_rev": {
+      "type": "integer",
+      "default": 0,
+      "min": 0
+    },
+    "cups_amount": {
+      "type": "integer",
+      "default": 0,
+      "min": 0
+    },
+    "cups_rev": {
+      "type": "integer",
+      "default": 0,
+      "min": 0
+    },
     "sales": {
       "type": "relation",
       "relation": "oneToMany",
@@ -205,6 +230,60 @@
     },
     "health": {
       "type": "json"
+    },
+    "has_door_lock": {
+      "type": "boolean",
+      "default": true
+    },
+    "door_accesses": {
+      "type": "relation",
+      "relation": "oneToMany",
+      "target": "api::door-access.door-access",
+      "mappedBy": "machine"
+    },
+    "translation_set": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::translation-set.translation-set",
+      "inversedBy": "machines",
+      "description": "Interface texts this kiosk renders. Empty = the root pack of `language`."
+    },
+    "free_mode": {
+      "type": "boolean",
+      "default": false
+    },
+    "free_mode_minutes": {
+      "type": "integer",
+      "default": 0,
+      "min": 0,
+      "max": 3600
+    },
+    "free_mode_started_at": {
+      "type": "datetime"
+    },
+    "free_mode_rev": {
+      "type": "integer",
+      "default": 0,
+      "min": 0
+    },
+    "free_mode_source": {
+      "type": "enumeration",
+      "enum": [
+        "portal",
+        "machine"
+      ]
+    },
+    "payment_qr": {
+      "type": "media",
+      "multiple": false,
+      "required": false,
+      "allowedTypes": [
+        "images"
+      ]
+    },
+    "wrap_productline": {
+      "type": "boolean",
+      "default": true
     }
   }
 }

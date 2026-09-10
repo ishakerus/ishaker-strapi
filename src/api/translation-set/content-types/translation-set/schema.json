@@ -1,0 +1,67 @@
+{
+  "kind": "collectionType",
+  "collectionName": "translation_sets",
+  "info": {
+    "singularName": "translation-set",
+    "pluralName": "translation-sets",
+    "displayName": "translation set",
+    "description": "A language pack for the ShakerView interface. is_root=true + client=null are the generic defaults seeded from the shipped CSVs (one per language); a client clone stores only its overrides and inherits the rest through based_on."
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {},
+  "attributes": {
+    "name": {
+      "type": "string",
+      "required": true
+    },
+    "slug": {
+      "type": "uid",
+      "targetField": "name"
+    },
+    "language": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::language.language",
+      "inversedBy": "translation_sets"
+    },
+    "client": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::client.client",
+      "inversedBy": "translation_sets",
+      "description": "Owner. Empty = a root pack, owned by nobody and readable by everyone."
+    },
+    "is_root": {
+      "type": "boolean",
+      "default": false,
+      "description": "A generic default pack. Clients may read it and clone it, never edit it."
+    },
+    "based_on": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::translation-set.translation-set",
+      "description": "The root pack this clone inherits from. Keys absent from this set fall through to it at delivery time."
+    },
+    "isActive": {
+      "type": "boolean",
+      "default": true
+    },
+    "notes": {
+      "type": "text"
+    },
+    "entries": {
+      "type": "relation",
+      "relation": "oneToMany",
+      "target": "api::translation-entry.translation-entry",
+      "mappedBy": "translation_set"
+    },
+    "machines": {
+      "type": "relation",
+      "relation": "oneToMany",
+      "target": "api::machine.machine",
+      "mappedBy": "translation_set"
+    }
+  }
+}

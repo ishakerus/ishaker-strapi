@@ -1,5 +1,5 @@
 const ROLE_ACTIONS_BY_API = {
-  machine: ['find', 'findOne', 'create', 'update'],
+  machine: ['find', 'findOne', 'create', 'update', 'setFreeMode'],
   'machine-cell': ['find', 'findOne', 'create', 'update', 'delete'],
   client: ['find', 'findOne', 'update'],
   'product-line': ['find', 'findOne', 'create', 'update', 'delete'],
@@ -16,11 +16,23 @@ const ROLE_ACTIONS_BY_API = {
   'preset-cell': ['find', 'findOne', 'create', 'update', 'delete'],
   translation: ['find', 'findOne', 'create', 'update', 'delete'],
   'translation-entry': ['find', 'findOne', 'create', 'update', 'delete'],
+  'translation-set': ['find', 'findOne', 'create', 'update', 'delete'],
   'voice-clip': ['find', 'findOne', 'create', 'update', 'delete'],
-  sale: ['find', 'findOne'],
+  sale: ['find', 'findOne', 'summary'],
+  // Written once an hour by fleetstats.py (called from fleetsales_cron.sh) and read
+  // back by whoever renders the fleet dashboard. `update` is what the collector needs;
+  // the single type holds one `stats` JSON and nothing else.
+  statistic: ['find', 'update'],
+  'door-access': ['find', 'findOne', 'create'],
 };
 
 const PUBLIC_ROLE_ACTIONS_BY_API = {
+  // Read-only, and only `find`: the single type holds one pre-masked `stats` JSON built
+  // by fleetstats.py for the public site. Serial numbers are masked at build time and
+  // no nickname, client, address or tailscale IP ever enters it, so nothing here
+  // identifies a unit. `update` stays with the authenticated role — the collector is
+  // the only writer.
+  statistic: ['find'],
   taste: ['find', 'findOne'],
   splash: ['find', 'findOne'],
   circle: ['find', 'findOne'],
@@ -30,6 +42,7 @@ const PUBLIC_ROLE_ACTIONS_BY_API = {
   'preset-cell': ['find', 'findOne'],
   translation: ['find', 'findOne'],
   'translation-entry': ['find', 'findOne'],
+  'translation-set': ['find', 'findOne'],
   'voice-clip': ['find', 'findOne'],
 };
 
@@ -37,16 +50,6 @@ const PORTAL_ROLE_TYPE = 'portal_client';
 const PORTAL_ROLE_NAME = 'Portal Client';
 const CLIENT_ROLE_TYPE = 'client';
 const CLIENT_ROLE_NAME = 'Client';
-const CLIENT_MUTABLE_APIS = new Set([
-  'product-line',
-  'product',
-  'cup',
-  'brand',
-  'splash',
-  'taste',
-  'promo-code',
-]);
-
 const normalizeRoleKey = (value) =>
   String(value || '')
     .toLowerCase()
@@ -139,6 +142,18 @@ const ensureApiPermissions = async (strapi, role) => {
       userPermissions[action].enabled = true;
       changed = true;
     }
+  }
+
+  // The registration route is public by default, so Strapi evaluates an
+  // authenticated request against the caller's role instead of the public
+  // role. The portal BFF deliberately calls this route with the machine
+  // service user's JWT; allow that request to reach the controller, where the
+  // service identity and linked client are validated before registration.
+  const authPermissions =
+    fullRole.permissions['plugin::users-permissions']?.controllers?.auth;
+  if (authPermissions?.register && !authPermissions.register.enabled) {
+    authPermissions.register.enabled = true;
+    changed = true;
   }
 
   const uploadPermissions =
@@ -245,41 +260,12 @@ const ensurePortalClientRole = async (strapi) => {
   return role;
 };
 
-const enableClientPermissions = (permissions) => {
+const enableProfileOnlyPermissions = (permissions) => {
   disableAllPermissions(permissions);
 
   for (const [typeName, type] of Object.entries(permissions)) {
     for (const [controllerName, controller] of Object.entries(type.controllers || {})) {
       for (const [actionName, action] of Object.entries(controller)) {
-        const apiName = typeName.replace('api::', '');
-
-        if (
-          typeName.startsWith('api::') &&
-          (actionName === 'find' || actionName === 'findOne')
-        ) {
-          action.enabled = true;
-        }
-
-        if (
-          typeName.startsWith('api::') &&
-          CLIENT_MUTABLE_APIS.has(apiName) &&
-          (actionName === 'create' || actionName === 'update')
-        ) {
-          action.enabled = true;
-        }
-
-        if (typeName === 'api::machine' && actionName === 'catalog') {
-          action.enabled = true;
-        }
-
-        if (
-          typeName === 'plugin::upload' &&
-          controllerName === 'content-api' &&
-          ['find', 'findOne', 'upload'].includes(actionName)
-        ) {
-          action.enabled = true;
-        }
-
         if (
           typeName === 'plugin::users-permissions' &&
           controllerName === 'user' &&
@@ -335,15 +321,35 @@ const ensureClientRole = async (strapi) => {
   }
 
   const fullRole = await roleService.findOne(role.id);
-  enableClientPermissions(fullRole.permissions);
+  enableProfileOnlyPermissions(fullRole.permissions);
 
   await roleService.updateRole(role.id, {
     name: CLIENT_ROLE_NAME,
-    description: 'Authenticated client portal users with product catalog access.',
+    description: 'Legacy client role restricted to the authenticated profile endpoint.',
     permissions: fullRole.permissions,
   });
 
   return role;
+};
+
+const restrictProductClientRoles = async (strapi) => {
+  const roleService = strapi.plugin('users-permissions').service('role');
+  const roles = await strapi
+    .query('plugin::users-permissions.role')
+    .findMany({ limit: 2000 });
+  const productClientRoles = roles.filter(isProductClientRole);
+
+  await Promise.all(
+    productClientRoles.map(async (role) => {
+      const fullRole = await roleService.findOne(role.id);
+      enableProfileOnlyPermissions(fullRole.permissions);
+      await roleService.updateRole(role.id, {
+        name: fullRole.name,
+        description: 'Product portal users; data access is enforced by the frontend BFF.',
+        permissions: fullRole.permissions,
+      });
+    })
+  );
 };
 
 const assignLinkedUsersToPortalRole = async (strapi, portalRole) => {
@@ -354,9 +360,7 @@ const assignLinkedUsersToPortalRole = async (strapi, portalRole) => {
   const portalUsers = users.filter(
     (user) =>
       user.client?.id &&
-      !isProductClientRole(user.role) &&
-      !isClientRole(user.role) &&
-      user.role?.type !== 'support'
+      !isProductClientRole(user.role) && user.role?.type !== 'support'
   );
 
   await Promise.all(
@@ -446,6 +450,35 @@ const backfillProductBrands = async (strapi) => {
   }
 };
 
+const backfillSplashOwnership = async (strapi) => {
+  const root = await strapi.query('plugin::users-permissions.user').findOne({
+    where: { username: 'root' },
+    select: ['id'],
+  });
+  const splashes = await strapi.entityService.findMany('api::splash.splash', {
+    populate: { author: { fields: ['id'] } },
+    limit: 10000,
+  });
+  const unowned = splashes.filter((splash) => !splash.author?.id);
+
+  if (!unowned.length) return;
+  if (!root?.id) {
+    strapi.log.warn(
+      `Could not backfill ${unowned.length} splash owner(s) because the root user is missing.`
+    );
+    return;
+  }
+
+  await Promise.all(
+    unowned.map((splash) =>
+      strapi.entityService.update('api::splash.splash', splash.id, {
+        data: { author: root.id },
+      })
+    )
+  );
+  strapi.log.info(`Assigned ${unowned.length} existing splash(es) to the root user.`);
+};
+
 const ensureLocalMachineUser = async (strapi, role) => {
   const login = process.env.STRAPI_MACHINE_USER_LOGIN;
   const password = process.env.STRAPI_MACHINE_USER_PASSWORD;
@@ -510,7 +543,9 @@ module.exports = {
     await ensureDefaultCurrency(strapi);
     await backfillProductLineOwnership(strapi);
     await backfillProductBrands(strapi);
+    await backfillSplashOwnership(strapi);
     await ensureClientRole(strapi);
+    await restrictProductClientRoles(strapi);
     const portalRole = await ensurePortalClientRole(strapi);
     await assignLinkedUsersToPortalRole(strapi, portalRole);
     await ensureGoogleProviderConfig(strapi);

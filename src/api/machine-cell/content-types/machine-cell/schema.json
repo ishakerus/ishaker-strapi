@@ -50,6 +50,24 @@
       "type": "string",
       "private": true,
       "unique": true
+    },
+    "rev": {
+      "type": "integer",
+      "default": 0,
+      "description": "Bumped by the lifecycle whenever isActive/price/amount_kg changes. The machine echoes the rev it last synced, so a stale write is rejected instead of silently overwriting a newer portal edit."
+    },
+    "local_source": {
+      "type": "enumeration",
+      "enum": [
+        "portal",
+        "machine"
+      ],
+      "default": "portal",
+      "description": "Which side made the last change to the three machine-owned values"
+    },
+    "local_synced_at": {
+      "type": "datetime",
+      "description": "When the machine last pushed or confirmed this cell's state"
     }
   }
 }

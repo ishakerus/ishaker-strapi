@@ -32,6 +32,12 @@
     "isPopular": {
       "type": "boolean",
       "default": false
+    },
+    "color": {
+      "type": "string"
+    },
+    "media_key": {
+      "type": "string"
     }
   }
 }

@@ -18,7 +18,7 @@
     "code": {
       "type": "string",
       "required": true,
-      "unique": true
+      "unique": false
     },
     "discount_type": {
       "type": "enumeration",

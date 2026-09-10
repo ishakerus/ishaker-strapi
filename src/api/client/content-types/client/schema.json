@@ -104,7 +104,7 @@
       "inversedBy": "clients"
     },
     "nayax_token": {
-      "type": "string",
+      "type": "text",
       "private": true
     },
     "nayax_actor_id": {
@@ -130,6 +130,12 @@
       "type": "relation",
       "relation": "oneToMany",
       "target": "api::sale.sale",
+      "mappedBy": "client"
+    },
+    "translation_sets": {
+      "type": "relation",
+      "relation": "oneToMany",
+      "target": "api::translation-set.translation-set",
       "mappedBy": "client"
     }
   }

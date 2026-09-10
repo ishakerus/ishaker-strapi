@@ -1,0 +1,224 @@
+{
+  "kind": "collectionType",
+  "collectionName": "machines",
+  "info": {
+    "singularName": "machine",
+    "pluralName": "machines",
+    "displayName": "machine",
+    "description": ""
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {},
+  "attributes": {
+    "status": {
+      "type": "enumeration",
+      "enum": [
+        "new",
+        "ready",
+        "shipped",
+        "working",
+        "error",
+        "offline"
+      ]
+    },
+    "title": {
+      "type": "string"
+    },
+    "hostname": {
+      "type": "string"
+    },
+    "description": {
+      "type": "text"
+    },
+    "context": {
+      "type": "text"
+    },
+    "anydesk_id": {
+      "type": "string",
+      "unique": true,
+      "required": false
+    },
+    "tailscale_ip": {
+      "type": "string"
+    },
+    "tailscale_hostname": {
+      "type": "string"
+    },
+    "ssh_user": {
+      "type": "string"
+    },
+    "ssh_port": {
+      "type": "integer"
+    },
+    "serial_number": {
+      "type": "string",
+      "required": false,
+      "unique": false
+    },
+    "unity_version": {
+      "type": "string",
+      "default": "1"
+    },
+    "ssd_version": {
+      "type": "string",
+      "default": "1"
+    },
+    "specs": {
+      "type": "string"
+    },
+    "last_seen_at": {
+      "type": "datetime"
+    },
+    "country": {
+      "type": "string"
+    },
+    "state_region": {
+      "type": "string"
+    },
+    "city": {
+      "type": "string"
+    },
+    "client": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::client.client",
+      "inversedBy": "machines"
+    },
+    "admin_comment": {
+      "type": "text",
+      "required": false
+    },
+    "machine_type": {
+      "type": "relation",
+      "relation": "oneToOne",
+      "target": "api::machine-type.machine-type"
+    },
+    "machine_key": {
+      "type": "string",
+      "unique": true
+    },
+    "rustdesk_id": {
+      "type": "string"
+    },
+    "telemetry_reg_code": {
+      "type": "string"
+    },
+    "rustdesk_password": {
+      "type": "string"
+    },
+    "promo_codes": {
+      "type": "relation",
+      "relation": "oneToMany",
+      "target": "api::promo-code.promo-code",
+      "mappedBy": "machine"
+    },
+    "portal_registration_requests": {
+      "type": "relation",
+      "relation": "oneToMany",
+      "target": "api::portal-registration-request.portal-registration-request",
+      "mappedBy": "machine"
+    },
+    "secret": {
+      "type": "string",
+      "required": false,
+      "unique": true,
+      "private": true
+    },
+    "state": {
+      "type": "json"
+    },
+    "patch": {
+      "type": "relation",
+      "relation": "oneToOne",
+      "target": "api::patch.patch"
+    },
+    "fleet_status": {
+      "type": "json"
+    },
+    "product_lines": {
+      "type": "relation",
+      "relation": "manyToMany",
+      "target": "api::product-line.product-line",
+      "inversedBy": "machines"
+    },
+    "cells": {
+      "type": "relation",
+      "relation": "oneToMany",
+      "target": "api::machine-cell.machine-cell",
+      "mappedBy": "machine"
+    },
+    "currency": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::currency.currency",
+      "inversedBy": "machines"
+    },
+    "language": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::language.language",
+      "inversedBy": "machines"
+    },
+    "preset": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::preset.preset"
+    },
+    "nayax_terminal_id": {
+      "type": "string"
+    },
+    "sales": {
+      "type": "relation",
+      "relation": "oneToMany",
+      "target": "api::sale.sale",
+      "mappedBy": "machine"
+    },
+    "isAutoupdate": {
+      "type": "boolean",
+      "default": false
+    },
+    "controller_fw": {
+      "type": "string"
+    },
+    "controller_fw_status": {
+      "type": "json"
+    },
+    "isFirmwareAutoflash": {
+      "type": "boolean",
+      "default": false
+    },
+    "controller_firmware": {
+      "type": "relation",
+      "relation": "oneToOne",
+      "target": "api::controller-firmware.controller-firmware"
+    },
+    "nickname": {
+      "type": "string"
+    },
+    "readiness": {
+      "type": "json"
+    },
+    "health": {
+      "type": "json"
+    },
+    "has_door_lock": {
+      "type": "boolean",
+      "default": true
+    },
+    "door_accesses": {
+      "type": "relation",
+      "relation": "oneToMany",
+      "target": "api::door-access.door-access",
+      "mappedBy": "machine"
+    },
+    "translation_set": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::translation-set.translation-set",
+      "inversedBy": "machines",
+      "description": "Interface texts this kiosk renders. Empty = the root pack of `language`."
+    }
+  }
+}

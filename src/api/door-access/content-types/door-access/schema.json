@@ -1,0 +1,72 @@
+{
+  "kind": "collectionType",
+  "collectionName": "door_accesses",
+  "info": {
+    "singularName": "door-access",
+    "pluralName": "door-accesses",
+    "displayName": "Door Access",
+    "description": "Audit trail: every door-unlock QR code the portal or the admin panel has issued for a machine. One row per issue, written by the portal BFF. Rows are never deleted."
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {},
+  "attributes": {
+    "machine": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::machine.machine",
+      "inversedBy": "door_accesses"
+    },
+    "serial": {
+      "type": "string",
+      "description": "The on-device hard_settings.MachineSerial the key was derived from — not necessarily machines.serial_number."
+    },
+    "mode": {
+      "type": "enumeration",
+      "enum": [
+        "oneday",
+        "master"
+      ],
+      "default": "oneday",
+      "required": true
+    },
+    "issued_via": {
+      "type": "enumeration",
+      "enum": [
+        "portal",
+        "admin",
+        "support"
+      ],
+      "default": "portal",
+      "required": true
+    },
+    "issued_at": {
+      "type": "datetime",
+      "required": true
+    },
+    "valid_until": {
+      "type": "datetime",
+      "description": "End of the UTC day the one-day key covers. Null for a master key, which never expires."
+    },
+    "issued_to": {
+      "type": "relation",
+      "relation": "oneToOne",
+      "target": "plugin::users-permissions.user"
+    },
+    "issued_to_label": {
+      "type": "string",
+      "description": "Denormalised e-mail/username, so the row still reads if the user is deleted."
+    },
+    "fingerprint": {
+      "type": "string",
+      "description": "First 12 hex chars of sha256(payload). Lets two rows be compared without storing a working key."
+    },
+    "ip": {
+      "type": "string"
+    },
+    "user_agent": {
+      "type": "string"
+    }
+  }
+}

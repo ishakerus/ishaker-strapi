@@ -5,7 +5,7 @@
     "singularName": "translation",
     "pluralName": "translations",
     "displayName": "translation",
-    "description": "A single localization key (e.g. PaymentScreen.pay). Values per language live in translation-entry."
+    "description": "One ShakerView interface key (Button.Next, Error.NoWater, ...). Interface chrome only - menus, buttons, errors, titles. Keys that name another entity (Taste., Cup., Component., ProductName.) are deliberately NOT here: those are edited on the entity itself and reach the kiosk through /catalog."
   },
   "options": {
     "draftAndPublish": false
@@ -28,6 +28,41 @@
       "relation": "oneToMany",
       "target": "api::translation-entry.translation-entry",
       "mappedBy": "translation"
+    },
+    "file": {
+      "type": "enumeration",
+      "enum": [
+        "Text",
+        "Formatted",
+        "FirstLaunch",
+        "FlInstructions",
+        "QRCodeLinks"
+      ],
+      "description": "Which Localization/*.csv this key is read from on the machine. The kiosk merges our values into that file key-by-key and leaves every other row (Taste./Cup./Component.) untouched."
+    },
+    "default_value": {
+      "type": "text",
+      "description": "The shipped English string. Shown as the placeholder when a client starts translating a key that has no value yet."
+    },
+    "isActive": {
+      "type": "boolean",
+      "default": true
+    },
+    "sort_order": {
+      "type": "integer"
+    },
+    "usage": {
+      "type": "text",
+      "description": "Where this string is drawn: what kind of element (button, title, error) and on which screen. Derived from the scene files and the decompiled assemblies, not written by hand."
+    },
+    "audience": {
+      "type": "enumeration",
+      "enum": [
+        "customer",
+        "owner"
+      ],
+      "default": "customer",
+      "description": "Only `customer` strings are translatable. The service menu, the calibration wizard and the first-launch flow stay English: they are read by technicians and by us, and a support call about a screen nobody on the team can read is worse than an untranslated one."
     }
   }
 }

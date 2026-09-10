@@ -5,17 +5,44 @@
     "singularName": "sale",
     "pluralName": "sales",
     "displayName": "sale",
-    "description": "A single Nayax payment transaction, ingested from a client's Nayax account and mapped to a machine. Strapi-native replacement for telemetry sales."
+    "description": "One drink actually dispensed by a machine (source=kiosk, pushed by the SalesSync patch on DrinkPreparingSuccess), or one Nayax transaction (source=nayax). The kiosk row is the accounting primitive: it carries what was made, what it cost, what it consumed and what was left afterwards, and needs no Nayax access to be complete."
   },
   "options": {
     "draftAndPublish": false
   },
   "pluginOptions": {},
   "attributes": {
+    "sale_uuid": {
+      "type": "string",
+      "unique": true,
+      "description": "The kiosk's own Guid for this drink (Sale.UUID). Idempotency key for BOTH ingest paths: the live push from the patch and the fleetsales.py CSV harvest of the same machine. Null only on Nayax-sourced rows."
+    },
+    "source": {
+      "type": "enumeration",
+      "enum": [
+        "kiosk",
+        "csv_harvest",
+        "nayax",
+        "manual"
+      ],
+      "default": "kiosk",
+      "description": "Where this row came from. kiosk = live push from the machine; csv_harvest = the same events read off SaleCache CSVs over SSH for unpatched machines; nayax = a card transaction, which is a DIFFERENT fact and must never be summed together with the other three."
+    },
+    "outcome": {
+      "type": "enumeration",
+      "enum": [
+        "dispensed",
+        "failed",
+        "refunded",
+        "unknown"
+      ],
+      "default": "dispensed",
+      "description": "dispensed = the controller reported DrinkPreparingSuccess. failed = money taken but no drink (phase 2 of the patch). Statistics count dispensed only; the gap between dispensed and Nayax is what failed explains."
+    },
     "nayax_transaction_id": {
       "type": "string",
-      "required": true,
-      "unique": true
+      "unique": true,
+      "description": "Nayax side only. Historically the CSV harvester wrote 'sv:<sale_uuid>' here because it was the only unique column; new rows use sale_uuid instead."
     },
     "nayax_terminal_id": {
       "type": "string"
@@ -32,8 +59,100 @@
       "target": "api::client.client",
       "inversedBy": "sales"
     },
+    "serial_number": {
+      "type": "string",
+      "description": "Serial exactly as the machine reported it, before the tiered resolver normalised it. Kept so a mis-resolved row is diagnosable."
+    },
+    "occurred_at": {
+      "type": "datetime",
+      "description": "When the drink was made, in UTC. Converted by the ingest endpoint from occurred_at_local + machine_tz — never trusted as UTC from the machine, whose clock drifts by hours."
+    },
+    "occurred_at_local": {
+      "type": "string",
+      "description": "The machine's own wall clock as sent, 'yyyy-MM-ddTHH:mm:ss', no offset. This is what a location owner recognises as the time of sale."
+    },
+    "machine_tz": {
+      "type": "string",
+      "description": "IANA zone the machine was running in (timedatectl), e.g. America/New_York."
+    },
+    "reported_at": {
+      "type": "datetime",
+      "description": "When Strapi accepted the row. occurred_at can be days older after an offline spell."
+    },
+    "machine_cell": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::machine-cell.machine-cell"
+    },
+    "cell_position": {
+      "type": "integer",
+      "description": "Container number the powder came out of. Authoritative link to the cell — product ids from the kiosk are only a cross-check, since on non-catalog machines they live in the telemetry id space."
+    },
+    "product": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::product.product"
+    },
+    "product_line": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::product-line.product-line"
+    },
+    "taste": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::taste.taste"
+    },
+    "cup": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::cup.cup"
+    },
+    "product_name": {
+      "type": "string",
+      "description": "Human label as the kiosk composed it (brand + line + taste). Frozen at sale time so renaming a product later does not rewrite history."
+    },
+    "cup_size": {
+      "type": "string",
+      "description": "full | medium — which dosage row was used."
+    },
+    "drink_volume_ml": {
+      "type": "integer"
+    },
+    "is_mix": {
+      "type": "boolean",
+      "default": false,
+      "description": "Mix of tastes: two products, each container debited half. product/taste hold the first, product_2/taste_2 the second."
+    },
+    "product_2": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::product.product"
+    },
+    "taste_2": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::taste.taste"
+    },
+    "list_price": {
+      "type": "decimal",
+      "description": "Catalog price for this drink+volume before any discount."
+    },
     "amount": {
-      "type": "decimal"
+      "type": "decimal",
+      "description": "What the customer actually paid. Revenue sums THIS, never list_price."
+    },
+    "discount_amount": {
+      "type": "decimal",
+      "default": 0
+    },
+    "promo_code": {
+      "type": "string"
+    },
+    "is_free": {
+      "type": "boolean",
+      "default": false,
+      "description": "Free vend (freemode, staff, promo covering 100%). Counts as a cup, contributes 0 income, still consumes powder and water."
     },
     "currency": {
       "type": "relation",
@@ -44,18 +163,45 @@
       "type": "string"
     },
     "payment_method": {
-      "type": "string"
+      "type": "string",
+      "description": "CARD | CASH | FREE | PROMOCODE | Undefined — the kiosk's PaymentType, not a Nayax settlement state."
     },
     "card_brand": {
       "type": "string"
     },
-    "product_name": {
-      "type": "string"
+    "powder_g": {
+      "type": "decimal",
+      "description": "Grams of powder the recipe called for (dosage.Product, halved per container on a mix). NOMINAL, not weighed: the machine doses by time = grams / conversion_factor, and 43 of 67 surveyed cells are uncalibrated, so this can be off by a factor of ~1.5 on a bad cell. Treat as planning data; remains_after is the measured truth."
     },
-    "machine_cell": {
+    "water_ml": {
+      "type": "decimal",
+      "description": "Millilitres of water the recipe called for (dosage.Water). The MCU's own water counter is read after the pour and lands in remains_after.water_ml, which is the measured figure."
+    },
+    "cups_used": {
+      "type": "integer",
+      "default": 1,
+      "description": "0 when the customer used their own cup or the model has no cup dispenser."
+    },
+    "addon_product": {
       "type": "relation",
       "relation": "manyToOne",
-      "target": "api::machine-cell.machine-cell"
+      "target": "api::product.product"
+    },
+    "addon_g": {
+      "type": "decimal",
+      "description": "Addon dosed from a separate container. The vendor's telemetry payload drops this entirely, so addon consumption has never been accounted anywhere."
+    },
+    "writeoffs": {
+      "type": "json",
+      "description": "[{position, product_id, grams, unit}] — every container this drink debited, including the second half of a mix and the addon. NOT the vendor's writeOffs array: that one is hardcoded to cellNumber=1, ingredientId=2 and is worthless."
+    },
+    "remains_after": {
+      "type": "json",
+      "description": "{containers:{'<position>': grams}, water_ml, cups} snapshot taken AFTER RemainsController debited the pour (its DrinkPreparingSuccess handler is registered before the sale one, so the order is guaranteed). This is the measured counterpart to powder_g/water_ml and lets remains be reconstructed without a second sync channel."
+    },
+    "patch_slug": {
+      "type": "string",
+      "description": "Which kiosk patch produced the row, for when a field turns out to be wrong fleet-wide."
     },
     "status": {
       "type": "enumeration",
@@ -66,10 +212,8 @@
         "declined",
         "unknown"
       ],
-      "default": "settled"
-    },
-    "occurred_at": {
-      "type": "datetime"
+      "default": "settled",
+      "description": "Nayax settlement state. Meaningless for source=kiosk rows, which use outcome."
     },
     "raw": {
       "type": "json"

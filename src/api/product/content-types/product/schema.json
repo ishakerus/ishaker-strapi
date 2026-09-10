@@ -77,7 +77,8 @@
     "cup": {
       "type": "relation",
       "relation": "manyToOne",
-      "target": "api::cup.cup"
+      "target": "api::cup.cup",
+      "description": "Optional product-specific cup. Falls back to product_line.cups[0]."
     },
     "custom_circle": {
       "type": "relation",

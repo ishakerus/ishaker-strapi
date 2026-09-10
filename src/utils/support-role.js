@@ -1,19 +1,17 @@
 'use strict';
 
-// Child rows belong to the machine/preset editors. Deletion is never granted.
-const WRITABLE_APIS = new Set([
-  'machine', 'machine-cell', 'currency', 'preset', 'preset-cell',
-  'language', 'translation', 'translation-entry', 'translation-set', 'voice-clip',
-  'product', 'product-line', 'tutorial',
-]);
-
+// Support is a full content operator: every content-API action on every api::
+// type is granted, deletion included, so a machine or a product line can be
+// removed together with its children (cells, products, circles, splashes) and a
+// new product can be created even when it needs a new brand/taste/cup on the
+// way. Custom machine actions (putCellState, putFreeMode, applyPreset, ...) are
+// covered by the same blanket rule, which is what "edit all machine data"
+// means in practice.
+//
+// Deliberately still out of reach: account administration (creating, editing or
+// deleting users and roles). Everything else is open by request.
 const isSupportAction = (type, controller, action) => {
-  if (type.startsWith('api::')) {
-    if (['find', 'findOne'].includes(action)) return true;
-    if (WRITABLE_APIS.has(type.slice(5)) && ['create', 'update'].includes(action)) return true;
-    if (type === 'api::machine' && ['setFreeMode', 'applyPreset'].includes(action)) return true;
-    if (type === 'api::support-audit' && action === 'record') return true;
-  }
+  if (type.startsWith('api::')) return true;
   if (type === 'plugin::users-permissions' && controller === 'role') {
     return ['find', 'findOne'].includes(action);
   }
@@ -21,10 +19,10 @@ const isSupportAction = (type, controller, action) => {
     return ['me', 'find', 'findOne'].includes(action);
   }
   if (type === 'plugin::upload' && controller === 'content-api') {
-    return ['find', 'findOne', 'upload'].includes(action);
+    return ['find', 'findOne', 'upload', 'destroy'].includes(action);
   }
   if (type === 'plugin::i18n' && controller === 'locales') {
-    return ['listLocales', 'createLocale', 'updateLocale'].includes(action);
+    return ['listLocales', 'createLocale', 'updateLocale', 'deleteLocale'].includes(action);
   }
   return false;
 };
@@ -48,7 +46,7 @@ const ensureSupportRole = async (strapi) => {
   }
   await service.updateRole(role.id, {
     name: 'Support',
-    description: 'Dashboard support: read all content; create/update machines, currencies, presets, localization, products, product lines and tutorials. No deletion or account administration.',
+    description: 'Dashboard support: full read/create/update/delete on every content type, including cascade deletion of machines and product lines and all custom machine actions. No account administration.',
     permissions: full.permissions,
   });
   return role;
@@ -70,4 +68,4 @@ const createSupportUser = async (strapi, { username, email, password }) => {
   });
 };
 
-module.exports = { WRITABLE_APIS, isSupportAction, ensureSupportRole, createSupportUser };
+module.exports = { isSupportAction, ensureSupportRole, createSupportUser };
